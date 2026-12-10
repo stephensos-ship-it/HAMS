@@ -1,4 +1,4 @@
-# RobotGlassDetector
+# HAMS: Hazard-Aware CPU Scheduling for Multi-Robot Systems
 
 The TIAGo simulator workspace is in [tiago_jazzy_ws](tiago_jazzy_ws/README.md).
 It targets **native Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic**. No container
