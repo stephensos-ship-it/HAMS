@@ -1,25 +1,19 @@
 # contention_world
 
-Two hallways side by side for the stopping-distance trials. Each is 12 m long and 2 m
-wide. They share a middle wall and an end wall at x = 12 m. Green finish markings at
-x = 10 m are visual only, so they do not block lidar or movement. Hallway centrelines
-are y = 0 and y = 2.2. Each hallway has a 0.4 m box parked behind its outer wall.
+This package contains the two-hallway Gazebo scene and the repeatable trials.
+Each hallway is 12 m long and 2 m wide, with a box parked outside it until needed.
+Both robots start at x = 1 m, and the finish line is at x = 10 m.
 
 ## Repeatable trials
 
-From the repository root on the host, rebuild this package after updating it and open
-a container shell (the workspace must already be set up):
+Start with a built and sourced workspace. On a Mac, open `mac/tiago.sh shell` from
+the repository root. After updating the project packages, follow the
+[rebuild instructions](../../README.md#updating-the-project-packages).
+
+Run one of these three trials:
 
 ```bash
-mac/tiago.sh up
-mac/tiago.sh setup --packages-select contention_world
-mac/tiago.sh shell
-```
-
-Inside the container, run one of these commands:
-
-```bash
-# No obstacles: both robots finish at x = 10 m
+# Both hallways clear
 ros2 launch contention_world trial.launch.py scenario:=clear
 
 # Obstacle in hallway 1
@@ -29,79 +23,154 @@ ros2 launch contention_world trial.launch.py scenario:=obstacle hallway:=1
 ros2 launch contention_world trial.launch.py scenario:=obstacle hallway:=2
 ```
 
-Add `gzclient:=False` to any trial command to run without the Gazebo window. These ROS
-commands also work in a native ROS shell with the workspace sourced.
+Each command starts a fresh world, both pipelines, and the CPU monitor. Run one
+trial at a time, with no other simulation or pipelines already running. Add
+`gzclient:=False` to run without the Gazebo window.
 
-Each command starts a fresh world, controllers, both pipeline processes, and the CPU
-monitor. Run one trial at a time; no separate world or pipeline launch is needed. It holds
-the robots at x = 1 m until both have odometry, scans, and pipeline commands, then warms
-up for one simulated second before releasing them. A finish stop remains latched until
-the trial ends, even if the measured position fluctuates around the finish line.
+By default, both pipelines share one logical CPU and generate synthetic load.
+Use `cpu:=2` to choose an available CPU, `cpu:=none` to leave affinity unrestricted,
+or `params_file:=/path/to/load.yaml` to change the load. See the
+[CPU settings](../contention_scheduler/README.md#cpu-contention) for the file format.
+On a Mac, the parameter file must be accessible inside the container.
 
-In the obstacle scenario, the selected robot crossing x = 4 m triggers placement of its
-box at x = 6 m. The other robot continues to the finish. The selected robot must publish
-a zero forward command and remain below 0.01 m/s and 0.01 rad/s for 0.5 simulated seconds
-to satisfy its obstacle stopping condition. The runner then holds it there while both
-pipelines continue processing until the other robot finishes. Finish stops must also be
-confirmed from ground-truth velocity. Contacts with any trial wall or box fail the run.
-The running phase times out after 45 simulated seconds; wall-clock guards catch missing
-startup data or a stalled simulation.
+## What each trial does
 
-The runner prints PASS or FAIL and ends the launch after stopping both robots. Failed
-trials return a nonzero exit status. Rerunning the command resets all simulation and
-pipeline state; do not run a trial alongside an existing manual simulation.
+The runner holds both robots at the start until scans, odometry, and pipeline
+commands are available. It then waits one simulated second before releasing them.
+In a clear trial, both robots continue to the finish.
 
-The runner is entirely in this package. It uses the existing higher-priority `key_vel`
-input for start, finish, and terminal holds. During the obstacle approach it does not
-override braking or change `/cmd_vel`; perception and pipeline code are unchanged.
-`/trial/status` publishes the latest lifecycle state for other tools. BOX_PLACED means
-Gazebo acknowledged the request, not an exact timestamp of the physical placement.
-Reaction-time measurement belongs to the separate logger; none is calculated here.
-That logger should also restart per trial because simulation time starts over.
+In an obstacle trial, the selected robot reaching x = 4 m triggers placement of
+its box at x = 6 m. That robot must stop for the box while the other continues to
+the finish. A stop requires a zero forward command and speeds below 0.01 m/s and
+0.01 rad/s for at least 0.5 simulated seconds. The runner confirms finish stops
+from the robots' measured velocities too.
 
-## Manual world
+Contact with a wall or box fails the trial. The running phase has a 45-second
+simulated timeout, with real-time limits for startup or a stalled simulation.
+The runner prints PASS or FAIL and ends the launch after stopping both robots.
+A failed trial returns a nonzero exit status. Rerun the command for a fresh trial.
 
-One robot, in hallway 1 (topics without a namespace: `/scan_raw`, `/cmd_vel`):
+The runner uses `key_vel` to hold the robots at the start, finish, and end of a
+trial. The pipelines handle obstacle braking. `/trial/status` publishes progress,
+while each pipeline records its own
+[reaction times](../contention_scheduler/README.md#cpu-readings-and-reaction-times).
+`BOX_PLACED` means Gazebo acknowledged the placement request; it is not an exact
+timestamp of when the box appeared.
 
-```bash
-ros2 launch contention_world hallway.launch.py          # add gzclient:=False for headless
-```
+## Batches of trials
 
-Two robots, `tiago1` in hallway 1 and `tiago2` in hallway 2 (topics under each name, for
-example `/tiago1/scan_raw` and `/tiago2/cmd_vel`):
+`run_suite` runs many trials in a row and saves the results. By default it compares
+the two CPU policies with the box in each hallway, five times each (20 trials):
 
 ```bash
-ros2 launch contention_world two_tiagos.launch.py       # add gzclient:=False for headless
+ros2 run contention_world run_suite                 # equal vs hazard, both hallways, 5 repeats
+ros2 run contention_world run_suite --repeats 1     # a quick check: 4 trials
+ros2 run contention_world run_suite --loads 0 8 16 19  # also vary the synthetic work (ms per 20 ms)
+ros2 run contention_world run_suite --load-period-ms 60 --loads 48 --speeds 0.4 --stop-distance 0.5 --box-ahead 2.8  # optional experimental scenario
 ```
 
-Both start at x = 1 m facing down their hallway, with no arm and no Nav2. To drive them,
-start the pipelines (`contention_scheduler`). Moving the boxes:
+The demo retains the original defaults: **0.3 m/s**, a **1 m braking zone**, a
+**2 m priority zone**, and **16 ms CPU work every 20 ms** per robot. `--box-ahead`
+defaults to **1.55 m**, measured from the laser to the box's near face at the
+placement trigger. Placement is asynchronous, so the box appears closer than the trigger distance. `brake_scan_true_gap_m` records the actual
+clearance at the first braking scan, rather than assuming identical scan phases.
+
+Use `--speeds`, `--stop-distance`, `--hazard-distance`, `--loads` and `--load-period-ms`
+to change these. The work budget must be smaller than its period. The faster, longer-burst
+scenario above is available for experiments; it has not established a stronger
+relative benefit than the original settings. The priority boost ends after
+confirmed rest; `--no-release-priority-at-rest` restores continuous boost
+for comparison. Every setting applies equally to both policies. Robot physics,
+including wheel torque and braking limits, is unchanged. These are simulation demo
+settings, not a calibrated hardware stopping envelope.
+
+Other options: `--policies`, `--hallways`, `--scenarios obstacle clear`, `--cpu`, `--gui`
+to show Gazebo, and `--bag` to also record each trial's scans, commands, true positions
+and status. Run `ros2 run contention_world run_suite --help` for the full list.
+Policy order reverses across hallways and repeats, so either policy can run first.
+Every trial pins the pipelines to the same CPU: the lowest-numbered one available,
+unless `--cpu` names another.
+
+Results go to `results/suite-<date>-<time>/` at the repository root (Git ignores it;
+on a Mac it appears in the checkout on the host):
+
+- `trials.csv`: settings, PASS/FAIL, pipeline reaction timing and independent observer
+  timing (`observer_reaction_*`). `reaction_distance_m` now uses actual ground-truth
+  displacement between the braking scan and stop command. `stopping_travel_m` is
+  actual displacement from that same scan to confirmed rest (lower is better).
+  `observer_rest_gap_m` is laser-to-box clearance at rest (higher is better), distinct
+  from bumper clearance. `actual_speed_mps` and `brake_scan_true_gap_m` expose speed
+  saturation and differences in scan phase. Missing measurements stay blank.
+- The observer runs outside the contended pipelines. It starts at the first external
+  scan meeting the controller's braking-grid test. Real timing uses middleware source
+  timestamps. Scan positions are interpolated from 100 Hz ground truth; stop-command
+  simulation time uses the observer's latest ground-truth timestamp (about 10 ms
+  resolution), since the command has no simulation header. A rest requires forward
+  speed below 0.01 m/s for 0.5 simulated seconds. Contacts remain independent failures.
+- `summary.csv`: per-condition pass counts and measurement averages. Reaction averages
+  include failures that reacted. Distance measurements include any confirmed rest;
+  use the pass counts alongside them. A collision is never a successful stop.
+- `charts.png`: reaction time, travel to rest, laser clearance (successful missions),
+  complete mission passes with **all failures** in the denominator, and the other
+  robot's share of the shared core. Bars show means and dots show individual trials.
+  Different periods, braking settings and priority-release modes get separate rows.
+- Trial logs, `run.json` with settings, commit and source/physics hashes, and a parameter
+  file per load/speed. `--bag` also saves contacts, clock, mux/controller commands,
+  scans, pipeline commands, ground truth and trial status for independent auditing.
+
+Use at least two repeats (eight trials) for a demo check and five repeats for a fuller
+comparison. Do not infer a guaranteed per-trial gain from a small sample. Priority
+can delay the other robot while the hazard robot is approaching or braking.
+
+To redraw the charts, or pool several runs into one set, use
+`ros2 run contention_world plot_suite results/suite-A [results/suite-B ...]`; it writes
+into the first folder. Runs with differing source/physics fingerprints cannot be pooled.
+
+Sometimes, especially on a loaded Mac, the simulation fails to start a robot's
+controllers (`Failed to activate controller` in the log), so that robot never moves.
+That says nothing about the CPU policy, so the suite runs such a trial again, up to
+`--retries` times (default 2), keeping every attempt's log; `attempts` in `trials.csv`
+shows how many it took. Any other failure is a result and is not retried.
+
+Ctrl-C stops the current trial and keeps the ones that finished. Each trial still takes
+a few minutes on a Mac; run the final batches on a Linux machine.
+
+## Manual runs
+
+To open the two-robot world without the trial runner:
 
 ```bash
-ros2 run contention_world place_box 6.0                 # hallway 1's box at x = 6 m
-ros2 run contention_world place_box 6.0 --hallway 2     # hallway 2's box at x = 6 m
-ros2 run contention_world place_box --hide              # park hallway 1's box again
+ros2 launch contention_world two_tiagos.launch.py
 ```
 
-On a Mac, run these through `mac/tiago.sh shell -c '...'`. Each robot's laser is
-`scan_raw` (best-effort QoS), its velocity input is `cmd_vel` (`geometry_msgs/Twist`), and
-its true pose is on `ground_truth_odom`. `colcon test --packages-select contention_world`
-checks the world's geometry, and that `place_box` and the two-robot launch agree with it.
-These manual launches do not run the trial supervisor; use `trial.launch.py` for the
-automatic finish stop and repeatable scenarios.
+Start the [pipelines](../contention_scheduler/README.md#running-the-pipelines) in a
+second sourced terminal to drive the robots. From another terminal, move or hide
+a box with:
 
-Timing notes for the trials:
+```bash
+ros2 run contention_world place_box 6.0 --hallway 1
+ros2 run contention_world place_box 6.0 --hallway 2
+ros2 run contention_world place_box --hide --hallway 1
+```
 
-- A command on `cmd_vel` passes through `twist_mux` and then the port's
-  `simulation_adapter`, which forwards the latest command to the base controller every
-  50 ms. So a stop command reaches the wheels 0–50 ms (simulated) after it is published.
-  The adapter sends zero velocity for any command older than 250 ms, so publish at
-  4 Hz or faster.
-- `place_box` starts the `gz` command-line tool, so the moment the box appears is not
-  precise. The trial runner should call `/world/hallway/set_pose` itself and record the
-  simulated time it took effect. A moved box blocks the robot physically as well as
-  showing up to the lidar.
-- On a Mac, two robots run at about 0.18 of real time with no Gazebo window.
+For a single robot in hallway 1, use:
 
-This package lives in `src/` beside the pinned upstream checkouts. The repository's
-`.gitignore` tracks `src/contention_*` and ignores everything else there.
+```bash
+ros2 launch contention_world hallway.launch.py
+```
+
+The two-robot world uses topics such as `/tiago1/scan_raw`, `/tiago1/cmd_vel`, and
+`/tiago1/ground_truth_odom`. The single-robot world uses `/scan_raw` and `/cmd_vel`
+without a robot namespace. Manual runs do not include automatic finish stops.
+
+## Tests
+
+From a built and sourced workspace:
+
+```bash
+colcon test --packages-select contention_world
+colcon test-result --verbose
+```
+
+These check the world layout, box placement settings, trial behavior, and the suite's
+run order, results rows and summary.

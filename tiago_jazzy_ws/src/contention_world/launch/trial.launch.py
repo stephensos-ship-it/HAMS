@@ -12,6 +12,7 @@ from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def end_trial(event, context):
@@ -28,12 +29,22 @@ def generate_launch_description():
     runner = Node(
         package='contention_world', executable='run_trial', output='screen',
         parameters=[{'use_sim_time': True, 'scenario': LaunchConfiguration('scenario'),
-                     'hallway': LaunchConfiguration('hallway')}],
+                     'hallway': LaunchConfiguration('hallway'),
+                     'trigger_x': ParameterValue(LaunchConfiguration('trigger_x'),
+                                                 value_type=float)}],
     )
     return LaunchDescription([
         DeclareLaunchArgument('scenario', default_value='clear', choices=['clear', 'obstacle']),
         DeclareLaunchArgument('hallway', default_value='1', choices=['1', '2']),
+        DeclareLaunchArgument('trigger_x', default_value='4.0',
+                              description='Robot position (m) that makes its box appear at 6 m'),
         DeclareLaunchArgument('gzclient', default_value='True', choices=['True', 'False']),
+        DeclareLaunchArgument('cpu', default_value='auto',
+                             description='Shared pipeline CPU: auto, none, or a CPU number'),
+        DeclareLaunchArgument('cpu_policy', default_value='hazard', choices=['equal', 'hazard']),
+        DeclareLaunchArgument('params_file',
+                             default_value=str(pipelines / 'config/demo.yaml'),
+                             description='ROS parameter file for both pipelines'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(world / 'launch/two_tiagos.launch.py')),
             launch_arguments={'gzclient': LaunchConfiguration('gzclient')}.items(),
@@ -45,5 +56,8 @@ def generate_launch_description():
         runner,
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(pipelines / 'launch/pipelines.launch.py')),
+            launch_arguments={'cpu': LaunchConfiguration('cpu'),
+                              'cpu_policy': LaunchConfiguration('cpu_policy'),
+                              'params_file': LaunchConfiguration('params_file')}.items(),
         ),
     ])
