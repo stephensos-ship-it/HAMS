@@ -14,6 +14,9 @@ detects a nearby obstacle. The research question is: **Does giving more CPU time
 to the robot approaching an obstacle reduce its reaction time and stopping travel
 compared with equal CPU sharing?**
 
+Our simulation builds on PAL Robotics’ TIAGo simulator through the
+[Tiago-Harmonic Jazzy port](https://github.com/Tiago-Harmonic/tiago_harmonic).
+
 [Start with Docker](#docker-quick-start)
 
 ## System diagram
