@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="536" viewBox="0 0 1040 536"
+     role="img" aria-labelledby="title description">
+  <title id="title">Hazard-aware CPU scheduling</title>
+  <desc id="description">
+    The CPU monitor chooses a logical CPU, creates two sibling cgroups, and starts a
+    pipeline process for each robot. Each process pins itself and its threads to the
+    selected CPU. Both add 16 ms of CPU work every 20 ms. Each pipeline builds its own
+    map from LiDAR scans and checks for obstacles within 2 m. In the example, only
+    pipeline 1 detects a hazard. Under equal scheduling both weights stay at 100.
+    Under hazard scheduling pipeline 1 writes 1000 to its own cgroup's cpu.weight
+    and pipeline 2 stays at 100. Linux uses the weights to share CPU time under
+    contention. The boosted weight goes back to 100 when the hazard clears or
+    after the robot comes to rest by default. Both policies brake at 1 m.
+  </desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0a4d1d"/>
+    </marker>
+    <style>
+      text { fill: #0a4d1d; font-family: "DejaVu Sans", sans-serif; }
+      .title { font-size: 37px; font-weight: 900; letter-spacing: -.7px; }
+      .heading { font-size: 24px; font-weight: 700; }
+      .body { font-size: 20px; }
+      .small { font-size: 18px; }
+      .box { fill: #fdf5e2; stroke: #0a4d1d; stroke-width: 2; }
+      .flow { fill: none; stroke: #0a4d1d; stroke-width: 2.3; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1040" height="536" fill="#fdf5e2"/>
+  <text x="36" y="57" class="title">Hazard-aware CPU scheduling</text>
+
+  <g id="cpu-monitor" transform="translate(0 -28)">
+    <rect x="36" y="112" width="968" height="54" rx="13" class="box"/>
+    <text x="56" y="147" class="heading">CPU monitor</text>
+    <text x="241" y="147" class="small">Selects CPU, creates cgroups, starts pipelines</text>
+    <path class="flow" d="M 270 166 V 201"/>
+    <path class="flow" d="M 770 166 V 201"/>
+  </g>
+
+  <g id="robot-pipelines" text-anchor="middle" transform="translate(0 -28)">
+    <rect x="36" y="201" width="468" height="115" rx="15" class="box"/>
+    <text x="270" y="237" class="heading">Pipeline 1</text>
+    <text x="270" y="266" class="body">LiDAR → local map → hazard check</text>
+    <text x="270" y="294" class="small" font-weight="700">Obstacle within 2 m</text>
+
+    <rect x="536" y="201" width="468" height="115" rx="15" class="box"/>
+    <text x="770" y="237" class="heading">Pipeline 2</text>
+    <text x="770" y="266" class="body">LiDAR → local map → hazard check</text>
+    <text x="770" y="294" class="small">Path clear</text>
+  </g>
+
+  <g id="linux-scheduler" text-anchor="middle" transform="translate(0 -48)">
+    <rect x="36" y="377" width="968" height="181" rx="15" fill="#eee9d3" stroke="#0a4d1d" stroke-width="2"/>
+    <text x="520" y="413" class="heading">Linux scheduler · cgroup v2</text>
+    <path class="flow" d="M 270 336 V 431"/>
+    <path class="flow" d="M 770 336 V 431"/>
+
+    <rect x="56" y="431" width="428" height="75" rx="12" class="box"/>
+    <text x="270" y="459" class="body" font-weight="700">Pipeline 1 cgroup</text>
+    <text x="171" y="486" class="small">Equal 100</text>
+    <rect x="272" y="466" width="150" height="28" rx="7" fill="#0a4d1d"/>
+    <text x="347" y="486" class="small" style="fill: #fdf5e2">Hazard 1000</text>
+
+    <rect x="556" y="431" width="428" height="75" rx="12" class="box"/>
+    <text x="770" y="459" class="body" font-weight="700">Pipeline 2 cgroup</text>
+    <rect x="596" y="466" width="150" height="28" rx="7" fill="#0a4d1d"/>
+    <text x="671" y="486" class="small" style="fill: #fdf5e2">Equal 100</text>
+    <text x="847" y="486" class="small">Hazard 100</text>
+
+    <text x="520" y="538" class="body" font-weight="700">One shared logical CPU</text>
+  </g>
+
+</svg>

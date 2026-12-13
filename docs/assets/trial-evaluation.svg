@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="546" viewBox="0 0 1040 546"
+     role="img" aria-labelledby="title description">
+  <title id="title">Trial evaluation</title>
+  <desc id="description">
+    The suite runs fresh Gazebo hallway trials under equal and hazard scheduling with
+    the same CPU and workload. The trial launch starts two robots, their pipelines,
+    and a trial runner that places a box and reports whether the trial passed.
+    The suite's observer reads scans, pipeline commands, and Gazebo ground truth to
+    measure the time from the first braking scan to the stop command and the travel
+    from that scan to rest. The suite combines these measurements with trial status,
+    CPU usage samples and pipeline reaction records to write CSV results and charts.
+  </desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0a4d1d"/>
+    </marker>
+    <style>
+      text { fill: #0a4d1d; font-family: "DejaVu Sans", sans-serif; }
+      .title { font-size: 37px; font-weight: 900; letter-spacing: -.7px; }
+      .heading { font-size: 24px; font-weight: 700; }
+      .small { font-size: 18px; }
+      .box { fill: #fdf5e2; stroke: #0a4d1d; stroke-width: 2; }
+      .flow { fill: none; stroke: #0a4d1d; stroke-width: 2.3; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1040" height="546" fill="#fdf5e2"/>
+  <text x="36" y="57" class="title">Trial evaluation</text>
+
+  <g id="trial" text-anchor="middle" transform="translate(0 -28)">
+    <rect x="182" y="112" width="676" height="70" rx="14" class="box"/>
+    <text x="520" y="141" class="heading">Evaluation suite</text>
+    <text x="520" y="168" class="small">Repeat trials under both policies</text>
+    <path class="flow" d="M 520 182 V 215"/>
+
+    <rect x="182" y="215" width="676" height="71" rx="14" class="box"/>
+    <text x="520" y="246" class="heading">Gazebo hallway trial</text>
+    <text x="520" y="273" class="small">Place obstacle and check for stops and collisions</text>
+  </g>
+
+  <g id="measurements" text-anchor="middle" transform="translate(0 -56)">
+    <path class="flow" d="M 270 314 V 369"/>
+    <path class="flow" d="M 770 314 V 369"/>
+    <text x="290" y="348" class="small" text-anchor="start">ROS topics</text>
+    <text x="750" y="348" class="small" text-anchor="end">Status files</text>
+
+    <rect x="36" y="369" width="468" height="122" rx="14" class="box"/>
+    <text x="270" y="402" class="heading">Independent observer</text>
+    <text x="270" y="431" class="small">Scans, commands, positions, and trial status</text>
+    <text x="270" y="458" class="small">Reaction time and stopping travel</text>
+
+    <rect x="536" y="369" width="468" height="122" rx="14" class="box"/>
+    <text x="770" y="402" class="heading">Monitor and pipeline records</text>
+    <text x="770" y="431" class="small">CPU usage</text>
+    <text x="770" y="458" class="small">Pipeline reaction times</text>
+  </g>
+
+  <g id="results" text-anchor="middle" transform="translate(0 -56)">
+    <path class="flow" d="M 270 491 V 535"/>
+    <path class="flow" d="M 770 491 V 535"/>
+    <rect x="182" y="535" width="676" height="45" rx="13" fill="#0a4d1d"/>
+    <text x="520" y="566" class="heading" style="fill: #fdf5e2">CSV results and charts</text>
+  </g>
+</svg>
