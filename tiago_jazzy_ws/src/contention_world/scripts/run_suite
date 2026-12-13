@@ -19,7 +19,9 @@ results/suite-<date>-<time>/ in the repository unless --out says otherwise.
 import argparse
 import csv
 from datetime import datetime
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -28,6 +30,8 @@ import subprocess
 import sys
 import threading
 import time
+
+from suite_observer import StopObserver
 
 BOX_X = 6.0      # where run_trial puts the box along the hallway by default (m)
 BOX_HALF = 0.2   # the boxes are 0.4 m cubes (worlds/hallway.sdf)
@@ -38,16 +42,18 @@ STARTUP_FAILURE = 'Failed to activate controller'  # a controller spawner's erro
 DEFAULT_BOX_AHEAD = round(BOX_X - BOX_HALF - LASER_X - 4.0, 2)  # run_trial's default trigger
 FIELDS = [
     'trial', 'repeat', 'scenario', 'hallway', 'box_ahead_m', 'speed_mps', 'load_ms',
+    'load_period_ms', 'stop_distance_m', 'hazard_distance_m', 'release_priority_at_rest',
     'policy', 'cpu', 'result', 'attempts', 'reaction_sim_ms', 'reaction_real_ms',
-    'delivery_real_ms', 'reaction_distance_m', 'seen_gap_m', 'rest_gap_m', 'true_gap_m',
+    'delivery_real_ms', 'observer_reaction_real_ms', 'observer_reaction_sim_ms',
+    'reaction_distance_m', 'stopping_travel_m', 'actual_speed_mps', 'brake_scan_stamp',
+    'brake_scan_true_gap_m', 'observer_rest_gap_m', 'seen_gap_m', 'rest_gap_m', 'true_gap_m',
     'real_time_factor', 'cpu_system_pct', 'cpu_robot_pct', 'cpu_other_pct', 'core_total_pct',
     'core_robot_pct', 'core_other_pct', 'wall_s', 'log',
 ]
 
 
 def variants(scenarios, hallways, boxes, speeds, loads, policies, repeats):
-    """Every trial, in run order. Policies alternate from one trial to the next, so slow
-    changes in the machine (heat, background work) affect each policy alike."""
+    """Every trial, counterbalancing which policy runs first across hallways/repeats."""
     order = []
     for repeat in range(1, repeats + 1):
         for scenario in scenarios:
@@ -57,7 +63,8 @@ def variants(scenarios, hallways, boxes, speeds, loads, policies, repeats):
                 for box in (boxes[:1] if clear else boxes):
                     for speed in speeds:
                         for load in loads:
-                            for policy in policies:
+                            policy_order = policies if (repeat + hallway) % 2 == 0 else policies[::-1]
+                            for policy in policy_order:
                                 order.append({
                                     'repeat': repeat, 'scenario': scenario, 'hallway': hallway,
                                     'box_ahead_m': box, 'speed_mps': speed, 'load_ms': load,
@@ -74,7 +81,9 @@ def trigger_x(box_ahead):
 class TrialRecord:
     """What one trial reported while it ran. Fed from ROS callbacks and the status file."""
 
-    def __init__(self):
+    def __init__(self, hallway=1, stop_distance=1.0):
+        self.robot = f"tiago{hallway}"
+        self.observer = StopObserver(stop_distance)
         self.lock = threading.Lock()
         self.sim = None       # latest simulated time (s), from the true-position messages
         self.running = None   # (wall, sim) when the trial let the robots go
@@ -96,9 +105,21 @@ class TrialRecord:
                 self.result = text
                 self.finished = (wall, self.sim)
 
-    def position(self, name, x):
+    def position(self, name, x, stamp=None, speed=0.0):
         with self.lock:
             self.x[name] = x
+            if name == self.robot and stamp is not None:
+                self.observer.position(stamp, x, speed)
+
+    def scan(self, name, scan, published):
+        with self.lock:
+            if name == self.robot and self.running is not None:
+                self.observer.scan(scan, published)
+
+    def command(self, name, message, published):
+        with self.lock:
+            if name == self.robot and message.linear.x == 0:
+                self.observer.stop_command(self.sim, published)
 
     def sample(self, sample):
         """Keep each monitor sample once, and only if its last second of readings falls
@@ -152,6 +173,8 @@ def make_row(number, variant, record, reaction, cpu, exit_code, attempts, wall_s
         return None if value is None else 1000 * value
 
     result = record.result
+    if result and result.startswith('PASS') and exit_code != 0:
+        result = f'FAIL: launch exited with code {exit_code} despite reported pass'
     if result is None:
         result = 'FAIL: no result (timed out or stopped)' if exit_code is None else (
             f'FAIL: launch ended with code {exit_code} before the trial reported')
@@ -160,14 +183,14 @@ def make_row(number, variant, record, reaction, cpu, exit_code, attempts, wall_s
         true_gap = (BOX_X - BOX_HALF) - (record.x[robot] + LASER_X)
     core_ids = {(sample.get('cpu') or {}).get('id') for sample in record.samples} - {None}
     row = {
-        'trial': number, **variant,
+        'trial': number, **{key: None for key in
+                           ('load_period_ms', 'stop_distance_m', 'hazard_distance_m',
+                            'release_priority_at_rest')}, **variant,
         'cpu': ','.join(str(core) for core in sorted(core_ids)) or cpu,
         'result': result, 'attempts': attempts,
         'reaction_sim_ms': ms('reaction_sim'), 'reaction_real_ms': ms('reaction_real'),
         'delivery_real_ms': ms('delivery_real'),
-        # How far the robot drove, in the simulation, before its stop command went out.
-        'reaction_distance_m': (None if reaction.get('reaction_sim') is None
-                                else reaction['reaction_sim'] * variant['speed_mps']),
+        **record.observer.measurements(),
         'seen_gap_m': reaction.get('seen_gap'), 'rest_gap_m': reaction.get('rest_gap'),
         'true_gap_m': true_gap, 'real_time_factor': record.real_time_factor(),
         **cpu_means(record.samples, robot, other),
@@ -186,7 +209,8 @@ def startup_failed(log_text, result):
     return STARTUP_FAILURE in log_text or result.startswith('FAIL: startup timeout')
 
 
-VARIANT = ('scenario', 'box_ahead_m', 'speed_mps', 'load_ms', 'policy')
+VARIANT = ('scenario', 'box_ahead_m', 'speed_mps', 'load_ms', 'load_period_ms',
+           'stop_distance_m', 'hazard_distance_m', 'release_priority_at_rest', 'policy')
 
 
 def summarize(rows):
@@ -195,13 +219,15 @@ def summarize(rows):
     still counts; one that never moved, because the simulation failed, doesn't."""
     groups = {}
     for row in rows:
-        groups.setdefault(tuple(row[key] for key in VARIANT), []).append(row)
+        groups.setdefault(tuple(row.get(key) for key in VARIANT), []).append(row)
     summary = []
     for variant, group in groups.items():
-        reacted = [row for row in group if row['reaction_real_ms'] not in (None, '')]
+        reacted = [row for row in group
+                   if any(row.get(key) not in (None, '') for key in
+                          ('reaction_real_ms', 'observer_reaction_real_ms'))]
 
         def numbers(key):
-            return [row[key] for row in reacted if row[key] not in (None, '')]
+            return [row.get(key) for row in reacted if row.get(key) not in (None, '')]
         real = numbers('reaction_real_ms')
         summary.append({
             **dict(zip(VARIANT, variant)), 'trials': len(group),
@@ -213,6 +239,11 @@ def summarize(rows):
             'reaction_real_ms_max': max(real) if real else None,
             'reaction_sim_ms_mean': mean(numbers('reaction_sim_ms')),
             'reaction_distance_m_mean': mean(numbers('reaction_distance_m')),
+            'stopping_travel_m_mean': mean(numbers('stopping_travel_m')),
+            'observer_reaction_real_ms_mean': mean(numbers('observer_reaction_real_ms')),
+            'actual_speed_mps_mean': mean(numbers('actual_speed_mps')),
+            'observer_rest_gap_m_mean': mean(numbers('observer_rest_gap_m')),
+            'stopping_travel_measured': len(numbers('stopping_travel_m')),
             'true_gap_m_mean': mean(numbers('true_gap_m')),
             'real_time_factor_mean': mean(numbers('real_time_factor')),
             'core_robot_pct_mean': mean(numbers('core_robot_pct')),
@@ -222,13 +253,14 @@ def summarize(rows):
              for key, value in row.items()} for row in summary]
 
 
-def write_params(defaults, load_ms, speed, folder):
+def write_params(defaults, load_ms, speed, folder, overrides=None):
     """A copy of the pipelines' parameter file with a different synthetic load and speed."""
     import yaml
     params = yaml.safe_load(Path(defaults).read_text())
     settings = params['/**']['ros__parameters']
     settings['synthetic_load_ms'] = float(load_ms)
     settings['speed'] = float(speed)
+    settings.update(overrides or {})
     path = Path(folder) / f'params-load-{load_ms:g}ms-speed-{speed:g}.yaml'
     path.write_text(yaml.safe_dump(params, sort_keys=False))
     return path
@@ -286,6 +318,8 @@ def listener(record_holder):
     """A ROS node that feeds whichever TrialRecord is current. Imported late so the
     pure functions above can be tested without ROS. Simulated time comes from the true
     position messages' timestamps (100 Hz), which is far less work than /clock."""
+    from geometry_msgs.msg import Twist
+    from sensor_msgs.msg import LaserScan
     from nav_msgs.msg import Odometry
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -296,12 +330,31 @@ def listener(record_holder):
     def odometry(msg, name):
         record = record_holder[0]
         record.clock(msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9)
-        record.position(name, msg.pose.pose.position.x)
+        record.position(name, msg.pose.pose.position.x,
+                        msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9,
+                        msg.twist.twist.linear.x)
 
     node.create_subscription(
         String, '/trial/status', lambda msg: record_holder[0].status(msg.data, time.time()),
         QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    def publication(info):
+        return info.get('source_timestamp', 0) / 1e9
+
+    def scan_callback(name):
+        def receive(msg, info):
+            record_holder[0].scan(name, msg, publication(info))
+        return receive
+
+    def command_callback(name):
+        def receive(msg, info):
+            record_holder[0].command(name, msg, publication(info))
+        return receive
+
     for name in ROBOTS:
+        node.create_subscription(LaserScan, f'/{name}/scan_raw',
+                                 scan_callback(name), qos_profile_sensor_data)
+        node.create_subscription(Twist, f'/{name}/cmd_vel',
+                                 command_callback(name), 100)
         node.create_subscription(Odometry, f'/{name}/ground_truth_odom',
                                  lambda msg, name=name: odometry(msg, name),
                                  qos_profile_sensor_data)
@@ -360,9 +413,10 @@ def run_trial(variant, args, params, folder, number, attempt, record):
                                       start_new_session=True)
             try:
                 if args.bag:
-                    topics = ['/trial/status'] + [
+                    topics = ['/trial/status', '/trial/contacts', '/clock'] + [
                         f'/{name}/{topic}' for name in ROBOTS
-                        for topic in ('scan_raw', 'cmd_vel', 'ground_truth_odom')]
+                        for topic in ('scan_raw', 'cmd_vel', 'ground_truth_odom',
+                                      'mobile_base_controller/cmd_vel', 'key_vel')]
                     bag = subprocess.Popen(
                         ['ros2', 'bag', 'record', '-o', str(folder / stem), *topics],
                         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
@@ -399,12 +453,17 @@ def main():
     parser.add_argument('--scenarios', nargs='+', default=['obstacle'],
                         choices=['obstacle', 'clear'])
     parser.add_argument('--loads', nargs='+', type=float,
-                        help='synthetic CPU load per robot, ms of work per 20 ms '
+                        help='synthetic CPU work per robot, ms per --load-period-ms '
                              '(default: the value in the pipelines\' parameter file)')
+    parser.add_argument('--load-period-ms', type=float, help='real-time synthetic work period')
+    parser.add_argument('--stop-distance', type=float, help='braking zone in metres')
+    parser.add_argument('--hazard-distance', type=float, help='priority lookahead in metres')
+    parser.add_argument('--release-priority-at-rest', action=argparse.BooleanOptionalAction,
+                        default=None, help='return to normal CPU weight after confirmed rest')
     parser.add_argument('--box-ahead', nargs='+', type=float, default=[DEFAULT_BOX_AHEAD],
                         help='how far ahead of the robot\'s laser its box appears, to the box\'s '
                              f'near face, in metres (default {DEFAULT_BOX_AHEAD}); braking starts '
-                             'at 1 m')
+                             'at --stop-distance (default from demo.yaml)')
     parser.add_argument('--speeds', nargs='+', type=float,
                         help='driving speed in m/s (default: the pipelines\' parameter file)')
     parser.add_argument('--repeats', type=int, default=5)
@@ -425,8 +484,6 @@ def main():
     args = parser.parse_args()
     if args.repeats < 1 or args.retries < 0:
         parser.error('--repeats must be at least 1 and --retries at least 0')
-    if args.loads and any(not 0 <= load < 20 for load in args.loads):
-        parser.error('each load must be at least 0 and less than 20 ms')
     if args.speeds and any(not 0 < speed <= 1.0 for speed in args.speeds):
         parser.error('each speed must be more than 0 and at most 1 m/s')
     if any(not 0.1 <= box <= 4.5 for box in args.box_ahead):
@@ -440,6 +497,19 @@ def main():
         args.loads = [float(settings['synthetic_load_ms'])]
     if args.speeds is None:
         args.speeds = [float(settings['speed'])]
+    overrides = {key: value for key, value in {
+        'synthetic_load_period_ms': args.load_period_ms,
+        'stop_distance': args.stop_distance, 'hazard_distance': args.hazard_distance,
+        'release_priority_at_rest': args.release_priority_at_rest,
+    }.items() if value is not None}
+    settings.update(overrides)
+    period = float(settings.get('synthetic_load_period_ms', 20.0))
+    if not math.isfinite(period) or period <= 0:
+        parser.error('--load-period-ms must be finite and positive')
+    if any(not math.isfinite(load) or not 0 <= load < period for load in args.loads):
+        parser.error('each load must be finite, nonnegative and less than --load-period-ms')
+    if not 0 < settings['stop_distance'] < settings['hazard_distance'] <= 3:
+        parser.error('require 0 < stop-distance < hazard-distance <= 3 m')
     if args.cpu is None:
         args.cpu = str(min(os.sched_getaffinity(0)))  # as in the repository README
     root = repository_root()
@@ -448,10 +518,24 @@ def main():
 
     plan = variants(args.scenarios, args.hallways, args.box_ahead, args.speeds, args.loads,
                     args.policies, args.repeats)
-    params = {(load, speed): write_params(defaults, load, speed, folder)
+    for variant in plan:
+        variant.update(load_period_ms=period, stop_distance_m=settings['stop_distance'],
+                       hazard_distance_m=settings['hazard_distance'],
+                       release_priority_at_rest=settings.get('release_priority_at_rest', True))
+    params = {(load, speed): write_params(defaults, load, speed, folder, overrides)
               for load in args.loads for speed in args.speeds}
     commit, dirty = git_commit(root)
-    run = {'started': datetime.now().isoformat(timespec='seconds'), 'commit': commit,
+    sources = [root / 'tiago_jazzy_ws/src' / path for path in (
+        'contention_scheduler/contention_scheduler/pipelines.py',
+        'contention_scheduler/contention_scheduler/reaction.py',
+        'contention_scheduler/launch/pipelines.launch.py',
+        'contention_world/scripts/run_trial', 'contention_world/worlds/hallway.sdf',
+        'contention_world/scripts/run_suite', 'contention_world/scripts/suite_observer.py',
+        'pmb2_robot/pmb2_description/urdf/base/base.urdf.xacro')]
+    run = {'pipeline_settings': settings, 'source_sha256': {
+        str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sources if path.exists()},
+        'started': datetime.now().isoformat(timespec='seconds'), 'commit': commit,
            'uncommitted_changes': dirty, 'trials': len(plan), 'command': sys.argv,
            **{key: (str(value) if isinstance(value, Path) else value)
               for key, value in vars(args).items()}}
@@ -476,6 +560,10 @@ def main():
             executor.spin()
         except ExternalShutdownException:
             pass
+        except Exception as error:
+            observer_errors.append(repr(error))
+
+    observer_errors = []
     spinner = threading.Thread(target=spin, daemon=True)
     spinner.start()
 
@@ -489,10 +577,12 @@ def main():
                 for attempt in range(1, args.retries + 2):
                     if number > 1 or attempt > 1:
                         time.sleep(args.pause)
-                    holder[0] = record = TrialRecord()
+                    holder[0] = record = TrialRecord(variant['hallway'], settings['stop_distance'])
                     exit_code, log = run_trial(
                         variant, args, params[variant['load_ms'], variant['speed_mps']],
                         folder, number, attempt, record)
+                    if observer_errors:
+                        record.result = f'FAIL: suite observer stopped: {observer_errors[0]}'
                     text = (folder / log).read_text(errors='replace')
                     if attempt > args.retries or not startup_failed(text, record.result):
                         break
@@ -520,18 +610,21 @@ def main():
                 writer = csv.DictWriter(stream, fieldnames=list(summary[0]))
                 writer.writeheader()
                 writer.writerows(summary)
-            print('\nAverages per variant, over the trials whose robot reacted (reaction: '
-                  'from the first scan showing the box to the stop command):')
+            print('\nAverages per variant; reaction starts at the first braking scan, '
+                  'using the independent observer when available:')
             for item in summary:
+                observed = item['observer_reaction_real_ms_mean']
+                reaction_ms = observed if observed is not None else item['reaction_real_ms_mean']
                 print(f"  {label(item)}: {item['passed']}/{item['trials']} passed, reaction "
-                      f"{fmt(item['reaction_real_ms_mean'], 'ms real')} "
-                      f"({fmt(item['reaction_sim_ms_mean'], 'ms sim')}), stopped "
-                      f"{fmt(item['true_gap_m_mean'], 'm', 2)} from the box")
+                      f"{fmt(reaction_ms, 'ms real')}, travel to rest "
+                      f"{fmt(item['stopping_travel_m_mean'], 'm', 3)}, laser clearance "
+                      f"{fmt(item['observer_rest_gap_m_mean'], 'm', 3)}")
             # Charts, if matplotlib is there; the CSV files are the results either way.
             subprocess.run([sys.executable, str(Path(__file__).with_name('plot_suite')),
                             str(folder)], check=False)
         print(f'Results: {folder}', flush=True)
-    return 0 if rows and all(str(row['result']).startswith('PASS') for row in rows) else 1
+    return 0 if len(rows) == len(plan) and all(
+        str(row['result']).startswith('PASS') for row in rows) else 1
 
 
 def fmt(value, unit, digits=0):
@@ -552,9 +645,13 @@ def describe(number, total, row):
             f"{str(row['result']).split(':')[0]}")
     if row['attempts'] > 1:
         text += f" (attempt {row['attempts']})"
-    if row['reaction_real_ms'] is not None:
-        text += (f", reaction {row['reaction_real_ms']:.0f} ms real "
-                 f"({row['reaction_sim_ms']:.0f} ms sim)")
+    reaction_ms = row.get('observer_reaction_real_ms')
+    if reaction_ms is not None:
+        text += f", reaction {reaction_ms:.0f} ms real (independent observer)"
+    elif row['reaction_real_ms'] is not None:
+        text += f", reaction {row['reaction_real_ms']:.0f} ms real (pipeline)"
+    if row.get('stopping_travel_m') is not None:
+        text += f", travel to rest {row['stopping_travel_m'] * 100:.1f} cm"
     if row['rest_gap_m'] is not None:
         text += f", stopped {row['rest_gap_m']:.2f} m from the box"
         if row['true_gap_m'] is not None:

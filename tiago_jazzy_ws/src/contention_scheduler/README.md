@@ -1,10 +1,10 @@
 # contention_scheduler
 
 Each TIAGo runs its pipeline in a separate Python process. The pipeline reads laser
-scans, updates a local map, and sends movement commands. The defaults are 0.3 m/s
+scans, updates a local map, and sends movement commands. The demo defaults are 0.3 m/s
 while the path is clear and a stop when an obstacle is inside the strip 1 m ahead
 of the laser and 0.35 m to either side. A longer lookahead of 2 m in the same strip
-raises CPU priority before braking is needed. The robot stays still until a map is available.
+raises CPU priority before braking is needed. The robot stays still until a fresh, usable map is available.
 
 ## Running the pipelines
 
@@ -52,7 +52,10 @@ To change the load, save a parameter file such as `/tmp/load.yaml`:
     speed: 0.3
     stop_distance: 1.0
     hazard_distance: 2.0
-    synthetic_load_ms: 5.0
+    synthetic_load_ms: 16.0
+    synthetic_load_period_ms: 20.0
+    release_priority_at_rest: true
+    scan_timeout: 1.0
 ```
 
 Then launch with that file:
@@ -61,8 +64,10 @@ Then launch with that file:
 ros2 launch contention_scheduler pipelines.launch.py params_file:=/tmp/load.yaml
 ```
 
-`synthetic_load_ms` must be finite, at least 0, and less than 20. Set it to `0.0`
-to disable the added work. For a baseline without added work or pinning, combine
+`synthetic_load_ms` must be finite, at least 0, and less than
+`synthetic_load_period_ms` (finite and positive). The demo requests 80% of a core
+per robot. The work period remains configurable for experiments. Set
+`synthetic_load_ms` to `0.0` to disable the added work. For a baseline without added work or pinning, combine
 that setting with `cpu:=none`. Settings are read at startup, so restart the launch
 after changing them. Both `cpu` and `params_file` also work with `trial.launch.py`.
 
@@ -73,7 +78,9 @@ Require `0 < stop_distance < hazard_distance <= 3` metres, the local map's reach
 Each pipeline belongs to its own cgroup v2 group, with both groups under the same
 parent. The default `cpu_policy:=hazard` uses weight 100 when clear and 1000 while
 an obstacle is inside the 2 m hazard zone. `cpu_policy:=equal` keeps both weights
-at 100. If both robots have hazards, their weights are equal again. Weights affect
+at 100. With `release_priority_at_rest: true`, the boost ends after the obstacle
+stop has settled, even while the box remains visible. It stays active through braking
+and can return when the robot drives again. If both robots have hazards, their weights are equal again. Weights affect
 relative CPU sharing under contention; they are not CPU percentage limits.
 
 The pipeline checks the hazard zone whenever it updates its map (every 0.02 simulated
@@ -134,7 +141,10 @@ Linux, they come from the host's CPU counters. Stale readings clear from the pag
 `reaction.py` measures the time from the first scan showing an obstacle in the
 stopping zone to the first stop command. It reports simulated time and real time,
 then tracks the distance remaining between the laser and obstacle once the robot
-has stopped. The results appear in the terminal and browser header.
+has stopped. The results appear in the terminal and browser header. This remaining
+gap is **laser clearance** (higher is better), not distance travelled while stopping.
+The suite separately measures actual travel from the first braking scan to rest
+from Gazebo positions, with an observer outside the contended pipelines.
 
 Simulated reaction time uses the pipeline's ROS clock, which can lag when the
 process is waiting for CPU time. Real reaction time starts at the scan's message
@@ -157,8 +167,13 @@ ros2 service call /tiago2/check_hazard std_srvs/srv/Trigger '{}'
 
 The service checks the latest map against the **2 m priority zone** and applies
 the CPU policy. Braking uses the same strip but the shorter **1 m stopping zone**.
-Neither check validates the map's age. Map updates apply priority without service
-calls. The monitor calls both services with a short timeout and shows `Unknown`
+Map updates apply priority without service calls. The controller stops if its
+map is older than `scan_timeout` seconds on either the simulation or real clock.
+Scans use a depth-one queue. An obstacle stop stays latched until fresh scans show
+clearance beyond the braking zone plus 0.1 m for at least 0.3 simulated seconds.
+Too-close, missing or NaN forward readings cannot release it; an infinite range
+is accepted as clear only with a sufficient declared sensor range. The monitor calls
+both services with a short timeout and shows `Unknown`
 when a result is unavailable.
 
 ## Code and tests

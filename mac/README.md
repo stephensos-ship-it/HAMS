@@ -2,6 +2,7 @@
 
 This setup runs the [TIAGo workspace](../tiago_jazzy_ws/README.md) in an Ubuntu 24.04
 Docker container. Gazebo and RViz appear in a browser tab through noVNC.
+The same launcher also works with Docker Engine on Linux.
 
 ## First setup
 
@@ -48,6 +49,18 @@ with equal CPU weights. Keep the same CPU and workload between runs; see the
 
 The trial starts the world, both pipelines, and the CPU monitor. See the
 [trial README](../tiago_jazzy_ws/src/contention_world/README.md) for all three scenarios.
+
+To run and record the full 20-trial suite in the browser desktop:
+
+```bash
+# Inside mac/tiago.sh shell, after rebuilding the project packages:
+cd /ws
+ros2 run contention_world run_suite --gui --repeats 5
+```
+
+Start your host screen recorder on the browser window before starting the suite.
+Gazebo closes and reopens between trials. The suite writes CSV files, charts and
+logs under the checkout's `results/suite-<date>-<time>/` folder.
 
 The browser header shows CPU usage, hazard results, and the latest reaction times.
 The left side shows usage across the Linux VM; the right side shows usage on the
@@ -98,3 +111,35 @@ Docker uses software rendering here, so Gazebo can run well below real time.
 Keep that in mind when comparing simulated and real reaction times. Use a Linux
 machine for the final timing experiments. The container's build files are specific
 to that environment; build again when moving to another machine.
+GUI recording adds rendering load, so compare policies within the same recording
+session rather than directly comparing its timing to a previous headless suite.
+
+## Black desktop while a GUI trial is running
+
+A black desktop before launching Gazebo is normal. If GUI trials exit immediately,
+check the trial log under `results/`. `Failed to connect to bus: No medium found`
+from `systemd-run` means the container shell is missing the CPU-group configuration.
+
+The launcher now prepares CPU delegation when `up` runs and supplies
+`TIAGO_CGROUP_ROOT` to each new shell, including containers created from older images.
+Stop the failed suite with Ctrl-C, then run these from the repository root:
+
+```bash
+mac/tiago.sh up
+mac/tiago.sh shell
+```
+
+Use the newly opened shell to run the `--gui` suite. Existing shells retain their
+old environment. Completed attempts remain in their existing results folder; a
+new suite creates a fresh folder.
+
+On Linux hosts with a GPU render device, the launcher lets Mesa select rendering
+instead of forcing software rendering. This avoids a Gazebo startup crash in the
+forced-software EGL path when `/dev/dri` is exposed. Docker Desktop keeps the
+software default. You can explicitly override this from the host with
+`LIBGL_ALWAYS_SOFTWARE=0 mac/tiago.sh shell` (or `1` to force software).
+
+New shells also use `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` for all ROS processes. This
+avoids shared-memory startup stalls seen when creating nodes in a reused desktop
+container. Both policies use the same transport. To override it, set
+`FASTDDS_BUILTIN_TRANSPORTS` when opening the shell.

@@ -6,15 +6,8 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# Leave the container's cgroup root empty so it can distribute CPU to child groups.
-# Do this before starting the desktop processes; they inherit the manager group.
-cgroup_root="${TIAGO_CGROUP_ROOT:?Set TIAGO_CGROUP_ROOT to the container cgroup root}"
-mkdir -p "${cgroup_root}/manager"
-mapfile -t initial_pids < "${cgroup_root}/cgroup.procs"
-for pid in "${initial_pids[@]}"; do
-  printf '%s\n' "${pid}" > "${cgroup_root}/manager/cgroup.procs"
-done
-printf '+cpu\n' > "${cgroup_root}/cgroup.subtree_control"
+# Desktop processes inherit the manager group so the root can delegate CPU.
+bash /ws/mac/cgroups.sh
 
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xvfb :1 -screen 0 1920x1080x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &

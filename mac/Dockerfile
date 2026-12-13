@@ -27,6 +27,7 @@ RUN cd /tmp/tiago \
 
 ENV DISPLAY=:1 \
     TIAGO_CGROUP_ROOT=/sys/fs/cgroup \
+    FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     QT_X11_NO_MITSHM=1
 

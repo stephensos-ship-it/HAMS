@@ -68,9 +68,13 @@ ros2 launch contention_world trial.launch.py \
 ros2 run contention_world run_suite --cpu "$PIPELINE_CPU"
 ```
 
+The demo uses the original settings: 0.3 m/s, a 1 m braking zone, 2 m hazard
+lookahead, and 16 ms of CPU work every 20 ms. Priority returns to normal after
+rest. Both policies use identical detection and braking. The box trigger is about 1.55 m ahead of the laser.
+
 This runs 20 trials and writes CSV files and charts to `results/`; add, for example,
-`--loads 0 8 16 19` to sweep the competition or `--box-ahead 0.6 --speeds 0.6` for a
-tighter stop. See
+`--loads 0 8 16 19` to sweep the competition or `--repeats 2 --bag` for an
+eight-trial recorded demo. See
 [batches of trials](tiago_jazzy_ws/src/contention_world/README.md#batches-of-trials).
 
 ## Getting started
@@ -86,6 +90,9 @@ hallway 1:
 ```bash
 ros2 launch contention_world trial.launch.py scenario:=obstacle hallway:=1
 ```
+
+Charts distinguish actual stopping travel (lower is better) from remaining laser
+clearance (higher is better), and include every failure in the mission pass count.
 
 Each trial starts the simulation and both pipelines, reports PASS or FAIL, and
 shuts down when finished.

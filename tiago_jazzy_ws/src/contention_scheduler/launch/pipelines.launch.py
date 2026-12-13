@@ -6,8 +6,15 @@ import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration
+
+
+def monitor_exited(event, context):
+    if not context.is_shutdown:
+        raise RuntimeError(f'CPU monitor exited unexpectedly ({event.returncode}); run invalid.')
+    return []
 
 
 def generate_launch_description():
@@ -16,6 +23,16 @@ def generate_launch_description():
     scope = [] if os.environ.get('TIAGO_CGROUP_ROOT') else [
         'systemd-run', '--user', '--scope', '--quiet', '--property=Delegate=cpu',
     ]
+    monitor = ExecuteProcess(
+        cmd=scope + [
+            sys.executable, '-m', 'contention_scheduler.cpu_monitor',
+            '--robots', LaunchConfiguration('robots'),
+            '--cpu', LaunchConfiguration('cpu'),
+            '--cpu-policy', LaunchConfiguration('cpu_policy'),
+            '--params-file', LaunchConfiguration('params_file'),
+        ],
+        output='screen',
+    )
     return LaunchDescription([
         DeclareLaunchArgument(
             'cpu_policy', default_value='hazard', choices=['equal', 'hazard'],
@@ -33,14 +50,6 @@ def generate_launch_description():
             'params_file', default_value=str(settings),
             description='ROS parameter file for both pipelines, including synthetic_load_ms',
         ),
-        ExecuteProcess(
-            cmd=scope + [
-                sys.executable, '-m', 'contention_scheduler.cpu_monitor',
-                '--robots', LaunchConfiguration('robots'),
-                '--cpu', LaunchConfiguration('cpu'),
-                '--cpu-policy', LaunchConfiguration('cpu_policy'),
-                '--params-file', LaunchConfiguration('params_file'),
-            ],
-            output='screen',
-        ),
+        RegisterEventHandler(OnProcessExit(target_action=monitor, on_exit=monitor_exited)),
+        monitor,
     ])

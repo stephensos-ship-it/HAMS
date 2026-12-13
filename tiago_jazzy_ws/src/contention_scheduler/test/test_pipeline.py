@@ -196,10 +196,140 @@ def test_pipeline_brakes_and_times_its_reaction(pipeline):
     step(node, scan_of_wall(node, 0.795), {})
     assert json.loads(status_file.read_text())['rest_gap'] == pytest.approx(0.795)
 
-    # Under 5 cm the laser reads nothing (its minimum range) and the nearest map cell isn't in
-    # the stopping zone, so the controller drives on: an existing blind spot. The page keeps
-    # the last reaction and says the robot is driving.
+    # Losing a close obstacle below the sensor minimum range cannot release the stop.
     step(node, scan_of_wall(node, 0.04), {})
     status = json.loads(status_file.read_text())
-    assert sent[-1].linear.x == pytest.approx(0.3)
-    assert status['driving'] is True and status['rest_gap'] == pytest.approx(0.795)
+    assert sent[-1].linear.x == 0.0
+    assert status['driving'] is False and status['rest_gap'] == pytest.approx(0.795)
+
+    # One clear scan is insufficient; sustained fresh clearance releases the latch.
+    step(node, scan_of_wall(node, 3.0), {})
+    assert sent[-1].linear.x == 0.0
+    time.sleep(0.35)
+    step(node, scan_of_wall(node, 3.0), {})
+    assert sent[-1].linear.x == pytest.approx(node.speed)
+
+
+def test_stale_map_stops_and_scan_without_map_cannot_refresh_it(pipeline):
+    node, sent, _ = pipeline
+    step(node, scan_of_wall(node, 3.0), {})
+    assert sent[-1].linear.x == node.speed
+    node.map_received -= node.scan_timeout + 0.1
+    node.filter(scan_of_wall(node, 3.0), {})
+    node.control()
+    assert sent[-1].linear.x == 0.0
+    node.map()
+    node.control()
+    assert sent[-1].linear.x == node.speed
+
+
+@pytest.mark.parametrize('distance', [0.04, 0.051, float('nan')])
+def test_close_or_invalid_scan_cannot_release_stop(pipeline, distance):
+    node, sent, _ = pipeline
+    step(node, scan_of_wall(node, 3.0), {})
+    step(node, scan_of_wall(node, 0.8), {})
+    step(node, scan_of_wall(node, distance), {})
+    assert sent[-1].linear.x == 0.0
+    assert node.stop_latched
+
+
+@pytest.mark.parametrize('release,policy', [(False, 'hazard'), (True, 'hazard'), (True, 'equal')])
+def test_priority_retained_through_braking_released_at_rest_and_reboosts(tmp_path, release, policy):
+    rclpy.init(args=['--ros-args', '-p', f'release_priority_at_rest:={str(release).lower()}'])
+    weight = tmp_path / 'cpu.weight'
+    weight.write_text('100')
+    node = Pipeline(tmp_path, policy)
+    boosted = '1000' if policy == 'hazard' else '100'
+    try:
+        step(node, scan_of_wall(node, 3.0), {})
+        step(node, scan_of_wall(node, 1.5), {})
+        assert weight.read_text() == boosted
+        step(node, scan_of_wall(node, 0.4), {})
+        assert weight.read_text() == boosted
+        step(node, scan_of_wall(node, 0.3), {})
+        time.sleep(0.6)
+        step(node, scan_of_wall(node, 0.3), {})
+        assert node.reaction.result['rest_gap'] is not None
+        assert weight.read_text() == ('100' if release else boosted)
+        step(node, scan_of_wall(node, 3.0), {})
+        time.sleep(0.35)
+        step(node, scan_of_wall(node, 3.0), {})
+        step(node, scan_of_wall(node, 1.5), {})
+        assert weight.read_text() == boosted
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+@pytest.mark.parametrize('period,load', [(60.0, 48.0), (40.0, 32.0)])
+def test_configurable_period_and_work(period, load):
+    rclpy.init(args=['--ros-args', '-p', f'synthetic_load_period_ms:={period}',
+                     '-p', f'synthetic_load_ms:={load}'])
+    node = Pipeline()
+    try:
+        timer = next(t for t in node.timers if t.clock.clock_type == ClockType.STEADY_TIME)
+        assert timer.timer_period_ns == pytest.approx(period * 1e6)
+        assert node.synthetic_load_ns == load * 1e6
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+@pytest.mark.parametrize('period,load', [(0.0, 0.0), (-1.0, 0.0), (60.0, 60.0),
+                                        (float('inf'), 0.0)])
+def test_invalid_period_or_work_is_rejected(period, load):
+    rclpy.init(args=['--ros-args', '-p', f'synthetic_load_period_ms:={period}',
+                     '-p', f'synthetic_load_ms:={load}'])
+    try:
+        with pytest.raises(ValueError):
+            Pipeline()
+    finally:
+        rclpy.try_shutdown()
+
+
+def test_repeated_control_on_one_clear_scan_cannot_release_stop(pipeline):
+    node, sent, _ = pipeline
+    step(node, scan_of_wall(node, 3.0), {})
+    step(node, scan_of_wall(node, 0.8), {})
+    step(node, scan_of_wall(node, 3.0), {})
+    time.sleep(0.35)
+    node.control()
+    assert sent[-1].linear.x == 0.0
+    assert node.stop_latched  # requires progression of scan stamps, not timer ticks
+
+
+def test_unusable_first_scan_does_not_allow_driving(pipeline):
+    node, sent, _ = pipeline
+    step(node, scan_of_wall(node, float('nan')), {})
+    assert sent[-1].linear.x == 0.0
+    step(node, scan_of_wall(node, 0.04), {})
+    assert sent[-1].linear.x == 0.0
+
+
+def test_unexpected_monitor_exit_invalidates_the_launch():
+    import importlib.util
+    from types import SimpleNamespace
+    path = Path(__file__).resolve().parents[1] / 'launch/pipelines.launch.py'
+    spec = importlib.util.spec_from_file_location('pipelines_launch', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(RuntimeError, match='run invalid'):
+        module.monitor_exited(SimpleNamespace(returncode=1), SimpleNamespace(is_shutdown=False))
+    assert module.monitor_exited(SimpleNamespace(returncode=0),
+                                 SimpleNamespace(is_shutdown=True)) == []
+
+
+def test_off_axis_obstacle_overrides_central_clearance(pipeline):
+    node, sent, _ = pipeline
+    step(node, scan_of_wall(node, 3.0), {})
+    # Keep central beams clear but put a point at x=0.6, y=0.3, outside the
+    # narrower central clearance cone and inside the robot's stopping strip.
+    scan = scan_of_wall(node, 3.0)
+    scan.ranges[-1] = 0.6 / math.cos(0.5)
+    node.filter(scan, {})
+    node.map()
+    assert node.map_clear and node.has_hazard(node.stop_distance)
+    node.clear_since = node.map_stamp - 1.0
+    node.control()
+    assert sent[-1].linear.x == 0.0
+    assert node.stop_latched

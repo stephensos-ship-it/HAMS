@@ -2,6 +2,7 @@
 summary, and the charts drawn from the rows."""
 
 import csv
+import sys
 import importlib.machinery
 import importlib.util
 from pathlib import Path
@@ -19,6 +20,7 @@ def load(name):
     return module
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 suite = load('run_suite')
 plot = load('plot_suite')
 
@@ -73,7 +75,7 @@ def test_a_passed_obstacle_trial_becomes_one_row():
     assert row['result'].startswith('PASS') and row['cpu'] == '3' and row['attempts'] == 2
     assert row['reaction_real_ms'] == pytest.approx(15.2)
     assert row['reaction_sim_ms'] == pytest.approx(10.0)
-    assert row['reaction_distance_m'] == pytest.approx(0.003)  # 10 ms at 0.3 m/s
+    assert row['reaction_distance_m'] is None  # no ground-truth samples at scan/command
     assert row['rest_gap_m'] == 0.79
     assert row['true_gap_m'] == pytest.approx(5.8 - (4.75 + 0.252))  # box face minus laser
     assert row['cpu_system_pct'] == 70.0 and row['cpu_robot_pct'] == 9.0
@@ -163,19 +165,19 @@ def test_charts_compare_the_policies_under_the_same_conditions(tmp_path):
     write_trials(tmp_path / 'run', rows)
     read = plot.read_rows([tmp_path / 'run'])
     (title, trials), = plot.conditions(read)  # one load in the run: the load isn't named
-    assert title == 'Box appears 1.55 m ahead, robot at 0.3 m/s' and len(trials) == 4
+    assert 'Box trigger 1.55 m, 0.3 m/s' in title and len(trials) == 4
     assert plot.values(trials, 'equal', plot.reaction) == [50.0, 90.0]
-    assert plot.values(trials, 'equal', plot.stopped_cm) == pytest.approx([79.0, 0.0])  # hit: 0
+    assert plot.values(trials, 'equal', plot.stopped_cm) == pytest.approx([79.0])  # collision is not a successful stop
     assert plot.values(trials, 'equal', plot.stopped_in_time) == [True, False]
-    assert plot.values(trials, 'hazard', plot.stopped_in_time) == [True]  # the stall is left out
+    assert plot.values(trials, 'hazard', plot.stopped_in_time) == [True, False]  # a mission timeout is a failure
 
 
 def test_several_loads_get_their_own_row_of_charts(tmp_path):
     rows = [row('equal', 'PASS', 50.0), row('equal', 'PASS', 60.0, load=19.0)]
     write_trials(tmp_path / 'run', rows)
     titles = [title for title, _ in plot.conditions(plot.read_rows([tmp_path / 'run']))]
-    assert titles == ['Box appears 1.55 m ahead, robot at 0.3 m/s, CPU load 16',
-                      'Box appears 1.55 m ahead, robot at 0.3 m/s, CPU load 19']
+    assert len(titles) == 2
+    assert 'CPU work 16/20 ms' in titles[0] and 'CPU work 19/20 ms' in titles[1]
 
 
 def test_charts_are_drawn(tmp_path):
@@ -184,3 +186,70 @@ def test_charts_are_drawn(tmp_path):
     write_trials(tmp_path / 'run', rows)
     plot.draw(plot.read_rows([tmp_path / 'run']), tmp_path / 'run')
     assert (tmp_path / 'run/charts.png').stat().st_size > 0
+
+
+def test_policy_order_is_counterbalanced_across_hallways_and_repeats():
+    plan = suite.variants(['obstacle'], [1, 2], [2.8], [0.4], [48.0],
+                          ['equal', 'hazard'], 2)
+    assert [item['policy'] for item in plan] == [
+        'equal', 'hazard', 'hazard', 'equal', 'hazard', 'equal', 'equal', 'hazard']
+
+
+def test_observer_measures_travel_from_positions_not_requested_speed():
+    from types import SimpleNamespace
+    from suite_observer import StopObserver
+    observer = StopObserver(0.5)
+    observer.position(10.0, 5.0, 0.4)
+    scan = SimpleNamespace(ranges=[0.4], angle_min=0.0, angle_increment=0.0,
+                           range_min=0.05, range_max=25.0,
+                           header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)))
+    observer.scan(scan, 100.0)
+    observer.position(10.02, 5.008, 0.4)
+    observer.stop_command(10.01, 100.04)
+    observer.position(11.0, 5.2, 0.0)
+    observer.position(11.51, 5.2, 0.0)
+    measured = observer.measurements()
+    assert measured['reaction_distance_m'] == pytest.approx(0.004)
+    assert measured['stopping_travel_m'] == pytest.approx(0.2)
+    assert measured['actual_speed_mps'] == pytest.approx(0.4)
+    assert measured['observer_reaction_real_ms'] == pytest.approx(40.0)
+    assert measured['observer_rest_gap_m'] == pytest.approx(0.348)
+    assert observer.interpolate(9.0) is None
+    assert observer.interpolate(10.5) is None  # missing odometry, do not invent travel
+
+
+def test_period_and_braking_settings_do_not_get_pooled(tmp_path):
+    rows = [row('equal', 'PASS', 50.0),
+            {**row('hazard', 'PASS', 20.0), 'load_period_ms': 60.0, 'stop_distance_m': 0.5}]
+    write_trials(tmp_path / 'run', rows)
+    assert len(plot.conditions(plot.read_rows([tmp_path / 'run']))) == 2
+
+
+def test_observer_handles_command_delivered_before_triggering_scan():
+    from types import SimpleNamespace
+    from suite_observer import StopObserver
+    observer = StopObserver(0.5)
+    observer.position(10.0, 5.0, 0.4)
+    observer.stop_command(10.02, 100.04)
+    scan = SimpleNamespace(ranges=[0.4], angle_min=0.0, angle_increment=0.0,
+                           range_min=0.05, range_max=25.0,
+                           header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)))
+    observer.scan(scan, 100.0)
+    assert observer.measurements()['observer_reaction_real_ms'] == pytest.approx(40.0)
+
+
+def test_pooling_different_source_or_physics_versions_is_rejected(tmp_path):
+    import json
+    for folder, fingerprint in [('a', 'original'), ('b', 'changed')]:
+        write_trials(tmp_path / folder, [row('equal', 'PASS', 50.0)])
+        (tmp_path / folder / 'run.json').write_text(json.dumps({
+            'source_sha256': {'base.urdf.xacro': fingerprint}}))
+    with pytest.raises(ValueError, match='fingerprints'):
+        plot.read_rows([tmp_path / 'a', tmp_path / 'b'])
+
+
+def test_pass_status_with_failed_launch_does_not_count_as_pass():
+    record = suite.TrialRecord()
+    drive(record)
+    result = suite.make_row(1, VARIANT, record, None, '3', 1, 1, 10.0, 'trial.log')
+    assert result['result'].startswith('FAIL: launch exited')

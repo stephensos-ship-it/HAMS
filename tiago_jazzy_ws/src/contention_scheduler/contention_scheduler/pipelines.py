@@ -12,7 +12,7 @@ from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import LaserScan
 from std_srvs.srv import Trigger
 
@@ -22,7 +22,6 @@ from contention_scheduler.reaction import gap_ahead, ReactionTimer
 CELL = 0.1         # local map grid size (m)
 MAP_REACH = 3.0    # map reach ahead and to either side (m)
 HALF_WIDTH = 0.35  # half the stopping zone's width (m)
-LOAD_PERIOD = 0.02  # synthetic work is released every 20 ms of real time
 
 
 class Pipeline(Node):
@@ -39,28 +38,49 @@ class Pipeline(Node):
         self.cpu_weight_file = cpu_group / 'cpu.weight' if cpu_group else None
         self.hazard_weight = HAZARD_WEIGHT if cpu_policy == 'hazard' else NORMAL_WEIGHT
         self.cpu_weight = NORMAL_WEIGHT
+        self.release_priority_at_rest = self.declare_parameter('release_priority_at_rest', True).value
+        self.scan_timeout = self.declare_parameter('scan_timeout', 1.0).value
+        if not math.isfinite(self.scan_timeout) or self.scan_timeout <= 0:
+            raise ValueError('scan_timeout must be finite and positive.')
+        load_period_ms = self.declare_parameter('synthetic_load_period_ms', 20.0).value
+        if not math.isfinite(load_period_ms) or load_period_ms <= 0:
+            raise ValueError('synthetic_load_period_ms must be finite and positive.')
         load_ms = self.declare_parameter('synthetic_load_ms', 0.0).value
-        if not math.isfinite(load_ms) or not 0.0 <= load_ms < LOAD_PERIOD * 1000:
-            raise ValueError('synthetic_load_ms must be finite and in [0, 20).')
+        if not math.isfinite(load_ms) or not 0.0 <= load_ms < load_period_ms:
+            raise ValueError('synthetic_load_ms must be finite, nonnegative and less than its period.')
         self.synthetic_load_ns = int(load_ms * 1e6)
         # Where to share the latest reaction for the desktop display; empty means only log it.
         status_file = self.declare_parameter('status_file', '').value
         self.status_file = Path(status_file) if status_file else None
         self.reaction = ReactionTimer()
         self.warned_no_publish_time = False
+        self.scan_stamp = None
+        self.scan_received = None
+        self.map_stamp = None
+        self.map_received = None
+        self.map_clear = False
+        self.map_usable = False
+        self.stop_latched = False
+        self.clear_since = None
+        self.path_clear = False
+        self.scan_usable = False
         self.points = None
         self.cells = None
         self.cmd_vel = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.create_subscription(LaserScan, 'scan_raw', self.filter, qos_profile_sensor_data)
+        self.create_subscription(
+            LaserScan, 'scan_raw', self.filter,
+            QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                       reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_service(Trigger, 'check_hazard', self.check_hazard)
         self.create_timer(0.02, self.map)
         self.create_timer(0.01, self.control)
         if self.synthetic_load_ns:
             # The same executor does this work and the pipeline callbacks. A steady clock
             # keeps CPU demand independent of Gazebo's speed, including when it is paused.
-            self.create_timer(LOAD_PERIOD, self.synthetic_load,
+            self.create_timer(load_period_ms / 1000.0, self.synthetic_load,
                               clock=Clock(clock_type=ClockType.STEADY_TIME))
-        self.get_logger().info(f'Synthetic load: {load_ms:g} ms CPU every 20 ms real time.')
+        self.get_logger().info(
+            f'Synthetic load: {load_ms:g} ms CPU every {load_period_ms:g} ms real time.')
         self.get_logger().info(
             f'CPU policy: {cpu_policy if cpu_group else "unmanaged"}; '
             f'hazard zone {self.hazard_distance:g} m, braking zone {self.stop_distance:g} m.')
@@ -73,6 +93,21 @@ class Pipeline(Node):
 
     def filter(self, scan, info):
         received = time.time()  # wall clock, before any work on this scan
+        self.scan_received = time.monotonic()
+        self.scan_stamp = scan.header.stamp.sec + scan.header.stamp.nanosec / 1e9
+        # Require positive clearance across the forward strip, with 10 cm hysteresis.
+        # Missing/NaN/too-close returns cannot release a previous obstacle stop.
+        clear_distance = self.stop_distance + CELL
+        forward = [(distance, math.cos(scan.angle_min + i * scan.angle_increment))
+                   for i, distance in enumerate(scan.ranges)
+                   if abs(scan.angle_min + i * scan.angle_increment)
+                   <= math.atan2(HALF_WIDTH, clear_distance)]
+        self.scan_usable = bool(forward) and all(
+            not math.isnan(distance) and distance > scan.range_min
+            for distance, _ in forward)
+        self.path_clear = bool(forward) and scan.range_max > clear_distance and all(
+            not math.isnan(distance) and distance > scan.range_min
+            and distance * cosine > clear_distance for distance, cosine in forward)
         points = []
         for i, distance in enumerate(scan.ranges):
             if scan.range_min < distance < scan.range_max:
@@ -86,6 +121,10 @@ class Pipeline(Node):
 
     def map(self):
         if self.points is not None:
+            self.map_stamp = self.scan_stamp
+            self.map_received = self.scan_received
+            self.map_clear = self.path_clear
+            self.map_usable = self.scan_usable
             self.cells = {
                 (round(x / CELL), round(y / CELL))
                 for x, y in self.points if x < MAP_REACH and abs(y) < MAP_REACH
@@ -98,7 +137,7 @@ class Pipeline(Node):
         distance_ahead = forward_cell * CELL
         distance_sideways = abs(sideways_cell * CELL)
 
-        within_distance = 0.0 < distance_ahead < distance
+        within_distance = 0.0 <= distance_ahead < distance
         within_robot_width = distance_sideways < HALF_WIDTH
 
         return within_distance and within_robot_width
@@ -128,6 +167,11 @@ class Pipeline(Node):
 
     def set_cpu_weight(self, hazard):
         """Change only this robot's weight, and only when it changes."""
+        rested = (not self.reaction.driving and self.reaction.result is not None
+                  and self.reaction.result.get('rest_gap') is not None
+                  and self.reaction.settling is None)
+        if self.release_priority_at_rest and rested:
+            hazard = False
         weight = self.hazard_weight if hazard else NORMAL_WEIGHT
         if self.cpu_weight_file is None or weight == self.cpu_weight:
             return
@@ -137,8 +181,22 @@ class Pipeline(Node):
         self.get_logger().info(f'CPU weight: {weight} (hazard={hazard}).')
 
     def control(self):
-        # Stay still until the first map is available.
-        blocked = self.cells is None or self.has_hazard(self.stop_distance)
+        # Stop on missing/stale data as well as obstacles. A close object disappearing
+        # below the laser minimum range must never be interpreted as a clear path.
+        fresh = (self.map_stamp is not None and self.map_received is not None
+                 and abs(self.sim_now() - self.map_stamp) <= self.scan_timeout
+                 and time.monotonic() - self.map_received <= self.scan_timeout)
+        if self.has_hazard(self.stop_distance):
+            self.stop_latched = True
+            self.clear_since = None
+        elif fresh and self.map_clear and not self.has_hazard(self.stop_distance + CELL):
+            if self.clear_since is None:
+                self.clear_since = self.map_stamp
+            if self.map_stamp - self.clear_since >= 0.3:
+                self.stop_latched = False
+        else:
+            self.clear_since = None
+        blocked = not fresh or not self.map_usable or self.stop_latched
         command = Twist()
         command.linear.x = 0.0 if blocked else self.speed
         self.cmd_vel.publish(command)
