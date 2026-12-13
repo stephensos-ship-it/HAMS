@@ -14,7 +14,7 @@ SPARSE = {
     'moveit2': ['moveit_ros/planning', 'moveit_ros/move_group'],
     'ros_gz': ['ros_gz_bridge', 'ros_gz_image'],
 }
-LOCAL = ['tiago_gz_plugins', 'tiago_jazzy_port']
+LOCAL = ['tiago_gz_plugins']
 
 
 def git(directory, *args, check=True):
@@ -41,7 +41,6 @@ def export(workspace, bundle):
     bundle.mkdir(parents=True, exist_ok=True)
     (bundle / 'patches').mkdir(exist_ok=True)
     lock = {'repositories': {}, 'sparse': SPARSE, 'local': LOCAL}
-    manifest = ['repositories:']
     for repo in sorted((workspace / 'src').iterdir()):
         if not (repo / '.git').exists():
             continue
@@ -73,9 +72,6 @@ def export(workspace, bundle):
             'patch': patch_name,
             'sha256': digest(patch),
         }
-        manifest.extend(
-            [f'  {repo.name}:', '    type: git', f'    url: {url}', f'    version: {revision}']
-        )
     # Keep local packages archived so colcon never discovers duplicate source
     # packages in the distribution bundle beside the workspace's src tree.
     with tarfile.open(bundle / 'local.tar.gz', 'w:gz') as archive:
@@ -88,8 +84,6 @@ def export(workspace, bundle):
     if (bundle / 'local').exists():
         shutil.rmtree(bundle / 'local')
     (bundle / 'sources.lock.json').write_text(json.dumps(lock, indent=2) + '\n')
-    (workspace / 'tiago_jazzy.repos').write_text('\n'.join(manifest) + '\n')
-    shutil.copy2(workspace / 'tiago_jazzy.repos', bundle / 'tiago_jazzy.repos')
 
 
 def apply(workspace, bundle):

@@ -12,7 +12,7 @@ Once the ROS package repository is configured, install the tools below:
 ```bash
 sudo apt update
 sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-gz-ros2-control \
-  python3-colcon-common-extensions python3-vcstool python3-rosdep git build-essential
+  python3-colcon-common-extensions python3-rosdep git build-essential
 source /opt/ros/jazzy/setup.bash
 ```
 

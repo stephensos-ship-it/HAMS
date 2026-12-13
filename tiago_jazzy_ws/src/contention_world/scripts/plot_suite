@@ -51,11 +51,6 @@ def read_rows(folders):
             for row in csv.DictReader(stream):
                 for key in NUMBERS:
                     row[key] = float(row[key]) if row.get(key) not in (None, '') else None
-                # Old CSVs predate configurable periods/thresholds. Keep them separate.
-                row['load_period_ms'] = row['load_period_ms'] or 20.0
-                row['stop_distance_m'] = row['stop_distance_m'] or 1.0
-                row['hazard_distance_m'] = row['hazard_distance_m'] or 2.0
-                row['release_priority_at_rest'] = str(row.get('release_priority_at_rest') or False)
                 rows.append(row)
     if len(fingerprints) > 1:
         raise ValueError('Cannot pool runs with different source/physics fingerprints.')

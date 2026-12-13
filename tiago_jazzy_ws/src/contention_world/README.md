@@ -114,7 +114,7 @@ on a Mac it appears in the checkout on the host):
   complete mission passes with **all failures** in the denominator, and the other
   robot's share of the shared core. Bars show means and dots show individual trials.
   Different periods, braking settings and priority-release modes get separate rows.
-- Trial logs, `run.json` with settings, commit and source/physics hashes, and a parameter
+- Trial logs, `run.json` with settings and source/physics hashes, and a parameter
   file per load/speed. `--bag` also saves contacts, clock, mux/controller commands,
   scans, pipeline commands, ground truth and trial status for independent auditing.
 
@@ -125,6 +125,7 @@ can delay the other robot while the hazard robot is approaching or braking.
 To redraw the charts, or pool several runs into one set, use
 `ros2 run contention_world plot_suite results/suite-A [results/suite-B ...]`; it writes
 into the first folder. Runs with differing source/physics fingerprints cannot be pooled.
+Plotting expects the current `run_suite` CSV format.
 
 Sometimes, especially on a loaded Mac, the simulation fails to start a robot's
 controllers (`Failed to activate controller` in the log), so that robot never moves.

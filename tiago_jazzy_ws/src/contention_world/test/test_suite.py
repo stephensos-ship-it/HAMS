@@ -75,6 +75,10 @@ VARIANT = {
     'box_ahead_m': 1.55,
     'speed_mps': 0.3,
     'load_ms': 16.0,
+    'load_period_ms': 20.0,
+    'stop_distance_m': 1.0,
+    'hazard_distance_m': 2.0,
+    'release_priority_at_rest': True,
     'policy': 'hazard',
 }
 
@@ -164,17 +168,6 @@ def test_a_parameter_file_is_written_for_each_load_and_speed(tmp_path):
     original = yaml.safe_load(defaults.read_text())['/**']['ros__parameters']
     changed = yaml.safe_load(copy.read_text())['/**']['ros__parameters']
     assert changed == {**original, 'synthetic_load_ms': 8.0, 'speed': 0.6}
-
-
-def test_the_commit_is_read_even_without_git(tmp_path, monkeypatch):
-    def no_git(*_args, **_kwargs):
-        raise OSError('git is not installed')
-
-    monkeypatch.setattr(suite.subprocess, 'run', no_git)
-    (tmp_path / '.git/refs/heads').mkdir(parents=True)
-    (tmp_path / '.git/HEAD').write_text('ref: refs/heads/two-tiagos\n')
-    (tmp_path / '.git/refs/heads/two-tiagos').write_text('c1e0c50abcdef\n')
-    assert suite.git_commit(tmp_path) == ('c1e0c50', None)
 
 
 def test_results_go_to_the_repository_from_any_folder_inside_it(tmp_path):

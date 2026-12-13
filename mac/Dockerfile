@@ -9,7 +9,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Workspace dependencies, plus a virtual display and a browser VNC viewer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-gz-ros2-control \
-      python3-colcon-common-extensions python3-vcstool python3-rosdep git build-essential \
+      python3-colcon-common-extensions python3-rosdep git build-essential \
       xvfb x11vnc novnc websockify openbox xterm mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 

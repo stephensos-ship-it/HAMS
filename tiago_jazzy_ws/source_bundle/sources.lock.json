@@ -138,8 +138,7 @@
     ]
   },
   "local": [
-    "tiago_gz_plugins",
-    "tiago_jazzy_port"
+    "tiago_gz_plugins"
   ],
-  "local_sha256": "7eadd2f1f81d390413c2a9f3ffd58f8ec3d3a32bf35274d0fb47d04e460b3d23"
+  "local_sha256": "7f98c7a6350692d4522f1260342e7bba2d6064ed1c004b74815cf1088fafff1c"
 }
