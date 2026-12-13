@@ -84,8 +84,16 @@ def test_place_box_and_the_two_robot_launch_use_the_world_centrelines():
 
 def test_only_the_floor_walls_and_boxes_are_in_the_world():
     names = {model.get('name') for model in world().findall('model')}
-    assert names == {'ground_plane', 'wall_right', 'wall_middle', 'wall_left',
-                     'wall_end', 'finish_line', 'box1', 'box2'}
+    assert names == {
+        'ground_plane',
+        'wall_right',
+        'wall_middle',
+        'wall_left',
+        'wall_end',
+        'finish_line',
+        'box1',
+        'box2',
+    }
     assert world().findall('include') == []
 
 

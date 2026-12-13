@@ -25,8 +25,9 @@ def scan_of_wall(node, distance):
     scan.header.stamp = node.get_clock().now().to_msg()
     scan.angle_min, scan.angle_increment = -0.5, 0.01
     scan.range_min, scan.range_max = 0.05, 25.0
-    scan.ranges = [distance / math.cos(scan.angle_min + i * scan.angle_increment)
-                   for i in range(101)]
+    scan.ranges = [
+        distance / math.cos(scan.angle_min + i * scan.angle_increment) for i in range(101)
+    ]
     return scan
 
 
@@ -34,8 +35,15 @@ def scan_of_wall(node, distance):
 def pipeline(tmp_path, monkeypatch, request):
     status_file = tmp_path / 'reaction.json'
     load_ms = getattr(request, 'param', 0.0)
-    rclpy.init(args=['--ros-args', '-p', f'status_file:={status_file}',
-                     '-p', f'synthetic_load_ms:={load_ms}'])
+    rclpy.init(
+        args=[
+            '--ros-args',
+            '-p',
+            f'status_file:={status_file}',
+            '-p',
+            f'synthetic_load_ms:={load_ms}',
+        ]
+    )
     node = Pipeline()
     sent = []
     monkeypatch.setattr(node.cmd_vel, 'publish', sent.append)
@@ -145,9 +153,18 @@ def test_pipeline_pins_existing_library_threads_and_ros_threads(tmp_path):
     log = tmp_path / 'pipeline.log'
     with log.open('w') as output:
         process = subprocess.Popen(
-            [sys.executable, '-m', 'contention_scheduler.pipelines', '--cpu', str(cpu),
-             '--ros-args', '-r', '__ns:=/affinity_test'],
-            stdout=output, stderr=subprocess.STDOUT,
+            [
+                sys.executable,
+                '-m',
+                'contention_scheduler.pipelines',
+                '--cpu',
+                str(cpu),
+                '--ros-args',
+                '-r',
+                '__ns:=/affinity_test',
+            ],
+            stdout=output,
+            stderr=subprocess.STDOUT,
             env={**os.environ, 'ROS_LOG_DIR': str(tmp_path)},
         )
         try:
@@ -234,7 +251,9 @@ def test_close_or_invalid_scan_cannot_release_stop(pipeline, distance):
 
 
 @pytest.mark.parametrize('release,policy', [(False, 'hazard'), (True, 'hazard'), (True, 'equal')])
-def test_priority_retained_through_braking_released_at_rest_and_reboosts(tmp_path, release, policy):
+def test_priority_retained_through_braking_released_at_rest_and_reboosts(
+    tmp_path, release, policy
+):
     rclpy.init(args=['--ros-args', '-p', f'release_priority_at_rest:={str(release).lower()}'])
     weight = tmp_path / 'cpu.weight'
     weight.write_text('100')
@@ -263,8 +282,15 @@ def test_priority_retained_through_braking_released_at_rest_and_reboosts(tmp_pat
 
 @pytest.mark.parametrize('period,load', [(60.0, 48.0), (40.0, 32.0)])
 def test_configurable_period_and_work(period, load):
-    rclpy.init(args=['--ros-args', '-p', f'synthetic_load_period_ms:={period}',
-                     '-p', f'synthetic_load_ms:={load}'])
+    rclpy.init(
+        args=[
+            '--ros-args',
+            '-p',
+            f'synthetic_load_period_ms:={period}',
+            '-p',
+            f'synthetic_load_ms:={load}',
+        ]
+    )
     node = Pipeline()
     try:
         timer = next(t for t in node.timers if t.clock.clock_type == ClockType.STEADY_TIME)
@@ -275,11 +301,19 @@ def test_configurable_period_and_work(period, load):
         rclpy.try_shutdown()
 
 
-@pytest.mark.parametrize('period,load', [(0.0, 0.0), (-1.0, 0.0), (60.0, 60.0),
-                                        (float('inf'), 0.0)])
+@pytest.mark.parametrize(
+    'period,load', [(0.0, 0.0), (-1.0, 0.0), (60.0, 60.0), (float('inf'), 0.0)]
+)
 def test_invalid_period_or_work_is_rejected(period, load):
-    rclpy.init(args=['--ros-args', '-p', f'synthetic_load_period_ms:={period}',
-                     '-p', f'synthetic_load_ms:={load}'])
+    rclpy.init(
+        args=[
+            '--ros-args',
+            '-p',
+            f'synthetic_load_period_ms:={period}',
+            '-p',
+            f'synthetic_load_ms:={load}',
+        ]
+    )
     try:
         with pytest.raises(ValueError):
             Pipeline()
@@ -309,14 +343,17 @@ def test_unusable_first_scan_does_not_allow_driving(pipeline):
 def test_unexpected_monitor_exit_invalidates_the_launch():
     import importlib.util
     from types import SimpleNamespace
+
     path = Path(__file__).resolve().parents[1] / 'launch/pipelines.launch.py'
     spec = importlib.util.spec_from_file_location('pipelines_launch', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     with pytest.raises(RuntimeError, match='run invalid'):
         module.monitor_exited(SimpleNamespace(returncode=1), SimpleNamespace(is_shutdown=False))
-    assert module.monitor_exited(SimpleNamespace(returncode=0),
-                                 SimpleNamespace(is_shutdown=True)) == []
+    assert (
+        module.monitor_exited(SimpleNamespace(returncode=0), SimpleNamespace(is_shutdown=True))
+        == []
+    )
 
 
 def test_off_axis_obstacle_overrides_central_clearance(pipeline):

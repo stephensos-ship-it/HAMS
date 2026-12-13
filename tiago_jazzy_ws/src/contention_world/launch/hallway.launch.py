@@ -4,8 +4,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -30,13 +29,19 @@ def generate_launch_description():
             'yaw': '0.0',
         }.items(),
     )
-    return LaunchDescription([
-        DeclareLaunchArgument(
-            'gzclient', default_value='True', choices=['True', 'False'],
-            description='Open the Gazebo window',
-        ),
-        DeclareLaunchArgument(
-            'x', default_value='1.0', description="TIAGo's start, in metres along the hallway",
-        ),
-        simulation,
-    ])
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument(
+                'gzclient',
+                default_value='True',
+                choices=['True', 'False'],
+                description='Open the Gazebo window',
+            ),
+            DeclareLaunchArgument(
+                'x',
+                default_value='1.0',
+                description="TIAGo's start, in metres along the hallway",
+            ),
+            simulation,
+        ]
+    )

@@ -5,10 +5,10 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import Mock
 
-import pytest
-import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+import pytest
+import rclpy
 from ros_gz_interfaces.msg import Contact, Contacts
 
 path = Path(__file__).resolve().parents[1] / 'scripts/run_trial'

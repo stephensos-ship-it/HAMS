@@ -12,7 +12,7 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from ros_gz_interfaces.msg import Contacts
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
@@ -49,20 +49,36 @@ class Trial(Node):
         self.result = None
         self.done = False
 
-        self.stops = {name: self.create_publisher(Twist, f'/{name}/key_vel', 10)
-                      for name in self.names}
+        self.stops = {
+            name: self.create_publisher(Twist, f'/{name}/key_vel', 10) for name in self.names
+        }
         for name in self.names:
-            self.create_subscription(Odometry, f'/{name}/ground_truth_odom',
-                                     lambda msg, name=name: self.track(name, msg),
-                                     qos_profile_sensor_data)
-            self.create_subscription(LaserScan, f'/{name}/scan_raw',
-                                     lambda msg, name=name: self.scans.add(name),
-                                     qos_profile_sensor_data)
-            self.create_subscription(Twist, f'/{name}/cmd_vel',
-                                     lambda msg, name=name: self.commands.update({name: msg}), 10)
-        self.create_subscription(Contacts, '/trial/contacts', self.contact, qos_profile_sensor_data)
+            self.create_subscription(
+                Odometry,
+                f'/{name}/ground_truth_odom',
+                lambda msg, name=name: self.track(name, msg),
+                qos_profile_sensor_data,
+            )
+            self.create_subscription(
+                LaserScan,
+                f'/{name}/scan_raw',
+                lambda msg, name=name: self.scans.add(name),
+                qos_profile_sensor_data,
+            )
+            self.create_subscription(
+                Twist,
+                f'/{name}/cmd_vel',
+                lambda msg, name=name: self.commands.update({name: msg}),
+                10,
+            )
+        self.create_subscription(
+            Contacts, '/trial/contacts', self.contact, qos_profile_sensor_data
+        )
         self.status = self.create_publisher(
-            String, '/trial/status', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            String,
+            '/trial/status',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
         # Wall-clock checks still run if simulation time has not started or stalls.
         self.create_timer(0.05, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.report('WAITING: holding both robots until odometry, scans and commands are ready')
@@ -105,11 +121,15 @@ class Trial(Node):
         if self.result is None and self.started is None and monotonic() - self.created > 120:
             self.complete('FAIL: startup timeout')
         if self.result is None and self.started is None:
-            ready = all(name in self.odometry and name in self.scans and name in self.commands
-                        for name in self.names)
+            ready = all(
+                name in self.odometry and name in self.scans and name in self.commands
+                for name in self.names
+            )
             if ready:
-                if any(abs(self.odometry[name].pose.pose.position.x - 1.0) > 0.25
-                       for name in self.names):
+                if any(
+                    abs(self.odometry[name].pose.pose.position.x - 1.0) > 0.25
+                    for name in self.names
+                ):
                     self.complete('FAIL: robots are not at the start; restart the simulation')
                 elif self.ready_since is None:
                     self.ready_since = now
@@ -119,7 +139,8 @@ class Trial(Node):
 
         if self.result is None and self.started is not None:
             if now - self.started > self.timeout or any(
-                    monotonic() - self.last_odometry[name] > 10 for name in self.names):
+                monotonic() - self.last_odometry[name] > 10 for name in self.names
+            ):
                 self.complete('FAIL: trial timeout or missing odometry')
             for name, odometry in self.odometry.items():
                 if odometry.pose.pose.position.x >= self.finish_x:
@@ -127,10 +148,15 @@ class Trial(Node):
             if self.scenario == 'obstacle':
                 x = self.odometry[self.hazard_robot].pose.pose.position.x
                 if self.result is None and self.placement is None and x >= self.trigger_x:
-                    self.placement = subprocess.Popen([
-                        sys.executable, str(Path(__file__).with_name('place_box')),
-                        str(self.box_x), '--hallway', str(self.hallway),
-                    ])
+                    self.placement = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(Path(__file__).with_name('place_box')),
+                            str(self.box_x),
+                            '--hallway',
+                            str(self.hallway),
+                        ]
+                    )
                 if self.placement is not None and not self.box_placed:
                     code = self.placement.poll()
                     if code == 0:
@@ -142,7 +168,9 @@ class Trial(Node):
                 if self.box_placed and self.hazard_robot in stationary and command.linear.x == 0:
                     self.obstacle_stopped = True
                 if self.hazard_robot in self.finished:
-                    self.complete('FAIL: hazard robot reached the finish without stopping for the box')
+                    self.complete(
+                        'FAIL: hazard robot reached the finish without stopping for the box'
+                    )
 
             terminal = self.finished | ({self.hazard_robot} if self.obstacle_stopped else set())
             if set(self.names) <= terminal and set(self.names) <= stationary:

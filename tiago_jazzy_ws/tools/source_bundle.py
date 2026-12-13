@@ -10,7 +10,6 @@ import subprocess
 import tarfile
 import tempfile
 
-
 SPARSE = {
     'moveit2': ['moveit_ros/planning', 'moveit_ros/move_group'],
     'ros_gz': ['ros_gz_bridge', 'ros_gz_image'],
@@ -19,13 +18,19 @@ LOCAL = ['tiago_gz_plugins', 'tiago_jazzy_port']
 
 
 def git(directory, *args, check=True):
-    return subprocess.run(['git', '-C', str(directory), *args], check=check,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.run(
+        ['git', '-C', str(directory), *args],
+        check=check,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
 
 
 def eligible(path):
-    return not any(part in {'.git', '__pycache__', '.pytest_cache', '.ruff_cache'}
-                   for part in path.parts) and path.suffix != '.pyc'
+    if path.suffix == '.pyc':
+        return False
+    ignored_parts = {'.git', '__pycache__', '.pytest_cache', '.ruff_cache'}
+    return not any(part in ignored_parts for part in path.parts)
 
 
 def digest(data):
@@ -46,18 +51,31 @@ def export(workspace, bundle):
         untracked = git(repo, 'ls-files', '--others', '--exclude-standard', '-z').stdout
         for filename in untracked.decode().split('\0'):
             if filename and eligible(Path(filename)):
-                result = git(repo, 'diff', '--no-index', '--binary', '--full-index',
-                             '--', '/dev/null', filename, check=False)
+                result = git(
+                    repo,
+                    'diff',
+                    '--no-index',
+                    '--binary',
+                    '--full-index',
+                    '--',
+                    '/dev/null',
+                    filename,
+                    check=False,
+                )
                 if result.returncode != 1:
                     raise RuntimeError(f'Cannot export {repo.name}/{filename}')
                 patch += result.stdout
         patch_name = 'patches/' + repo.name + '.patch'
         (bundle / patch_name).write_bytes(patch)
         lock['repositories'][repo.name] = {
-            'url': url, 'revision': revision, 'patch': patch_name, 'sha256': digest(patch),
+            'url': url,
+            'revision': revision,
+            'patch': patch_name,
+            'sha256': digest(patch),
         }
-        manifest.extend([f'  {repo.name}:', '    type: git', f'    url: {url}',
-                         f'    version: {revision}'])
+        manifest.extend(
+            [f'  {repo.name}:', '    type: git', f'    url: {url}', f'    version: {revision}']
+        )
     # Keep local packages archived so colcon never discovers duplicate source
     # packages in the distribution bundle beside the workspace's src tree.
     with tarfile.open(bundle / 'local.tar.gz', 'w:gz') as archive:
@@ -105,7 +123,9 @@ def apply(workspace, bundle):
                     if path.is_file():
                         existing = target / path.relative_to(source)
                         if not existing.is_file() or existing.read_bytes() != path.read_bytes():
-                            raise RuntimeError(f'Local package differs: {target}; use a fresh workspace')
+                            raise RuntimeError(
+                                f'Local package differs: {target}; use a fresh workspace'
+                            )
             else:
                 shutil.copytree(source, target)
 
@@ -129,10 +149,19 @@ def prepare(workspace, bundle):
         # An interrupted download must not leave a partial repository at src/name.
         with tempfile.TemporaryDirectory(prefix='.import-', dir=source) as temporary:
             checkout = Path(temporary) / name
-            subprocess.run([
-                'git', 'clone', '--filter=blob:none', '--no-checkout', '--depth', '1',
-                record['url'], str(checkout),
-            ], check=True)
+            subprocess.run(
+                [
+                    'git',
+                    'clone',
+                    '--filter=blob:none',
+                    '--no-checkout',
+                    '--depth',
+                    '1',
+                    record['url'],
+                    str(checkout),
+                ],
+                check=True,
+            )
             git(checkout, 'fetch', '--depth', '1', 'origin', record['revision'])
             if name in lock['sparse']:
                 git(checkout, 'sparse-checkout', 'set', *lock['sparse'][name])
@@ -149,7 +178,12 @@ def main():
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     bundle = (args.bundle or Path(__file__).resolve().parents[1] / 'source_bundle').resolve()
-    {'export': export, 'apply': apply, 'prepare': prepare}[args.operation](workspace, bundle)
+    if args.operation == 'export':
+        export(workspace, bundle)
+    elif args.operation == 'apply':
+        apply(workspace, bundle)
+    else:
+        prepare(workspace, bundle)
     print(f'{args.operation}: {workspace} ({bundle})')
 
 

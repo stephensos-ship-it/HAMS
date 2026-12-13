@@ -7,8 +7,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -21,31 +20,35 @@ def generate_launch_description():
     tiago = Path(get_package_share_directory('tiago_gazebo')) / 'launch' / 'tiago_gazebo.launch.py'
     actions = [
         DeclareLaunchArgument(
-            'gzclient', default_value='True', choices=['True', 'False'],
+            'gzclient',
+            default_value='True',
+            choices=['True', 'False'],
             description='Open the Gazebo window',
         ),
     ]
     for index, (name, y) in enumerate(ROBOTS):
         first = index == 0
-        actions.append(IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(str(tiago)),
-            launch_arguments={
-                'robot_name': name,
-                'namespace': name,
-                # The first robot starts Gazebo and publishes /clock; the second joins it.
-                'launch_world': str(first),
-                'publish_clock': str(first),
-                'is_public_sim': 'True',
-                'world_name': str(world),
-                'navigation': 'False',
-                'moveit': 'False',
-                'arm_type': 'no-arm',
-                'tuck_arm': 'False',
-                'rviz': 'False',
-                'gzclient': LaunchConfiguration('gzclient'),
-                'x': '1.0',
-                'y': y,
-                'yaw': '0.0',
-            }.items(),
-        ))
+        actions.append(
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(str(tiago)),
+                launch_arguments={
+                    'robot_name': name,
+                    'namespace': name,
+                    # The first robot starts Gazebo and publishes /clock; the second joins it.
+                    'launch_world': str(first),
+                    'publish_clock': str(first),
+                    'is_public_sim': 'True',
+                    'world_name': str(world),
+                    'navigation': 'False',
+                    'moveit': 'False',
+                    'arm_type': 'no-arm',
+                    'tuck_arm': 'False',
+                    'rviz': 'False',
+                    'gzclient': LaunchConfiguration('gzclient'),
+                    'x': '1.0',
+                    'y': y,
+                    'yaw': '0.0',
+                }.items(),
+            )
+        )
     return LaunchDescription(actions)

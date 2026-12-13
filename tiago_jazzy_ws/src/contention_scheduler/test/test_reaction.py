@@ -6,9 +6,15 @@ from contention_scheduler.reaction import gap_ahead, ReactionTimer
 
 
 def test_gap_is_the_nearest_obstacle_in_the_robots_path():
-    points = [(0.5, 0.6),                       # beside the path, ignored
-              (0.80, 0.0), (0.81, 0.1), (0.79, -0.2), (0.82, 0.3), (0.795, 0.05),
-              (4.0, 0.0)]                       # the far wall, beyond the 10 cm band
+    points = [
+        (0.5, 0.6),  # beside the path, ignored
+        (0.80, 0.0),
+        (0.81, 0.1),
+        (0.79, -0.2),
+        (0.82, 0.3),
+        (0.795, 0.05),
+        (4.0, 0.0),
+    ]  # the far wall, beyond the 10 cm band
     assert gap_ahead(points, half_width=0.35) == pytest.approx(0.80)
     assert gap_ahead([(0.5, 0.6)], half_width=0.35) is None
 
@@ -37,9 +43,9 @@ def test_reaction_on_both_clocks_and_rest():
     # Settling goes by the scans' own timestamps, so scans that queued up while the
     # pipeline waited for the CPU are compared by when the laser took them.
     assert timer.needs_gap
-    assert timer.scan(False, 0.85, 10.3, 0, 0) is None   # the reference
-    assert timer.scan(False, 0.84, 10.4, 0, 0) is None   # too soon to compare
-    assert timer.scan(False, 0.80, 10.8, 0, 0) is None   # moved 5 cm: still braking
+    assert timer.scan(False, 0.85, 10.3, 0, 0) is None  # the reference
+    assert timer.scan(False, 0.84, 10.4, 0, 0) is None  # too soon to compare
+    assert timer.scan(False, 0.80, 10.8, 0, 0) is None  # moved 5 cm: still braking
     assert timer.scan(False, 0.797, 11.1, 0, 0) is None  # too soon after that
     assert timer.scan(False, 0.795, 11.3, 0, 0) == 'rest'
     assert result['rest_gap'] == 0.795

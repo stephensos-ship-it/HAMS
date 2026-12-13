@@ -17,8 +17,8 @@ where the robot came to rest. This module only does the bookkeeping, so it needs
 
 from dataclasses import dataclass
 
-NEAR_BAND = 0.1          # readings this close to the nearest one count toward the gap (m)
-SETTLE_TIME = 0.5        # compare gaps from scans this far apart in simulated time (s)
+NEAR_BAND = 0.1  # readings this close to the nearest one count toward the gap (m)
+SETTLE_TIME = 0.5  # compare gaps from scans this far apart in simulated time (s)
 SETTLE_TOLERANCE = 0.01  # the robot is at rest once the gap changes by less than this (m)
 
 
@@ -39,10 +39,10 @@ def gap_ahead(points, half_width):
 class Sighting:
     """The first scan that showed the obstacle."""
 
-    stamp: float      # the scan's timestamp, simulated time (s)
+    stamp: float  # the scan's timestamp, simulated time (s)
     published: float  # when its ROS message was published, wall clock (s)
-    received: float   # when the pipeline received it, wall clock (s)
-    gap: float        # how far ahead the obstacle was (m)
+    received: float  # when the pipeline received it, wall clock (s)
+    gap: float  # how far ahead the obstacle was (m)
 
 
 class ReactionTimer:
@@ -51,7 +51,7 @@ class ReactionTimer:
     def __init__(self):
         self.driving = False  # robots start standing still
         self.sighting = None  # first scan showing an obstacle since the robot started driving
-        self.result = None    # the latest reaction, as a dict ready to log and display
+        self.result = None  # the latest reaction, as a dict ready to log and display
         self.settling = None  # (scan timestamp, gap) to compare against while coming to rest
 
     @property
@@ -70,12 +70,12 @@ class ReactionTimer:
             self.sighting = Sighting(stamp, published, received, gap)
         if self.settling is None or self.result is None or gap is None:
             return None
-        then, before = self.settling
+        previous_stamp, previous_gap = self.settling
         # Scan timestamps, not the node's clock: scans that queued up while the process
         # waited for the CPU still say when the laser took them.
-        if before is not None and stamp - then < SETTLE_TIME:
+        if previous_gap is not None and stamp - previous_stamp < SETTLE_TIME:
             return None
-        if before is not None and abs(gap - before) < SETTLE_TOLERANCE:
+        if previous_gap is not None and abs(gap - previous_gap) < SETTLE_TOLERANCE:
             self.settling = None
             self.result['rest_gap'] = gap
             return 'rest'

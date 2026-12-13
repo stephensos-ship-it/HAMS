@@ -15,24 +15,31 @@ from contention_scheduler import cpu_monitor
 
 
 def test_system_ticks_do_not_count_guest_time_twice(monkeypatch):
-    monkeypatch.setattr('builtins.open', lambda _: io.StringIO(
-        'cpu 100 20 30 400 50 6 7 8 60 10\ncpu0 0 0 0 0\n'))
+    monkeypatch.setattr(
+        'builtins.open', lambda _: io.StringIO('cpu 100 20 30 400 50 6 7 8 60 10\ncpu0 0 0 0 0\n')
+    )
     assert cpu_monitor.system_ticks() == (621, 450)
 
 
 def test_cpu_ticks_exclude_guest_time_and_non_cpu_lines(monkeypatch):
-    monkeypatch.setattr('builtins.open', lambda _: io.StringIO(
-        'cpu 100 20 30 400 50 6 7 8 60 10\n'
-        'cpu2 100 20 30 400 50 6 7 8 60 10\n'
-        'cpu5 10 0 5 80 2 1 1 1 3 0\nctxt 123\n'))
+    monkeypatch.setattr(
+        'builtins.open',
+        lambda _: io.StringIO(
+            'cpu 100 20 30 400 50 6 7 8 60 10\n'
+            'cpu2 100 20 30 400 50 6 7 8 60 10\n'
+            'cpu5 10 0 5 80 2 1 1 1 3 0\nctxt 123\n'
+        ),
+    )
     assert cpu_monitor.cpu_ticks() == {2: (621, 450), 5: (100, 82)}
 
 
 def test_auto_cpu_uses_recent_utilization_and_only_allowed_cpus(monkeypatch):
-    samples = iter([
-        {0: (100, 0), 2: (100, 20), 5: (500, 100), 7: (1000, 200)},
-        {0: (200, 100), 2: (200, 40), 5: (700, 260), 7: (1100, 280)},
-    ])
+    samples = iter(
+        [
+            {0: (100, 0), 2: (100, 20), 5: (500, 100), 7: (1000, 200)},
+            {0: (200, 100), 2: (200, 40), 5: (700, 260), 7: (1100, 280)},
+        ]
+    )
     monkeypatch.setattr(cpu_monitor.os, 'sched_getaffinity', lambda _: {2, 5, 7})
     monkeypatch.setattr(cpu_monitor, 'cpu_ticks', lambda: next(samples))
     waits = []
@@ -79,19 +86,24 @@ def test_hazard_services_report_each_robot_and_clear_unavailable_results():
     try:
         for name in states:
             service = f'/hazard_display_test/{name}/check_hazard'
-            node.create_service(Trigger, service,
-                                lambda request, response, name=name: respond(name, response))
+            node.create_service(
+                Trigger, service, lambda request, response, name=name: respond(name, response)
+            )
             clients[name] = node.create_client(Trigger, service)
             assert clients[name].wait_for_service(timeout_sec=5.0)
 
         clients['missing'] = node.create_client(Trigger, '/hazard_display_test/missing')
         assert cpu_monitor.check_hazards(node, clients) == {
-            'tiago1': 'Hazard detected', 'tiago2': 'Path clear', 'missing': 'Unknown',
+            'tiago1': 'Hazard detected',
+            'tiago2': 'Path clear',
+            'missing': 'Unknown',
         }
 
         states.update(tiago1='Path clear', tiago2='Hazard detected')
         assert cpu_monitor.check_hazards(node, clients) == {
-            'tiago1': 'Path clear', 'tiago2': 'Hazard detected', 'missing': 'Unknown',
+            'tiago1': 'Path clear',
+            'tiago2': 'Hazard detected',
+            'missing': 'Unknown',
         }
 
         states['tiago2'] = None
@@ -101,16 +113,24 @@ def test_hazard_services_report_each_robot_and_clear_unavailable_results():
         rclpy.try_shutdown()
 
 
-@pytest.mark.parametrize('cpu, cpu_readings, pinned_at_start, expected_cpu', [
-    (None, None, False, None),
-    (7, [(1000, 500), (1400, 600)], True,
-     {'id': 7, 'total': 75.0, 'robots': {'tiago1': 25.0, 'tiago2': 50.0}}),
-    (7, [(1000, 500), (1400, 600)], False, {'id': 7, 'total': 75.0, 'robots': {}}),
-    (7, [(1000, 500), (1000, 500)], True, {'id': 7, 'total': None, 'robots': {}}),
-    (7, [None, None], True, {'id': 7, 'total': None, 'robots': {}}),
-])
+@pytest.mark.parametrize(
+    'cpu, cpu_readings, pinned_at_start, expected_cpu',
+    [
+        (None, None, False, None),
+        (
+            7,
+            [(1000, 500), (1400, 600)],
+            True,
+            {'id': 7, 'total': 75.0, 'robots': {'tiago1': 25.0, 'tiago2': 50.0}},
+        ),
+        (7, [(1000, 500), (1400, 600)], False, {'id': 7, 'total': 75.0, 'robots': {}}),
+        (7, [(1000, 500), (1000, 500)], True, {'id': 7, 'total': None, 'robots': {}}),
+        (7, [None, None], True, {'id': 7, 'total': None, 'robots': {}}),
+    ],
+)
 def test_usage_reporting_and_shutdown(
-        monkeypatch, capsys, tmp_path, cpu, cpu_readings, pinned_at_start, expected_cpu):
+    monkeypatch, capsys, tmp_path, cpu, cpu_readings, pinned_at_start, expected_cpu
+):
     first = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
     second = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
     processes = iter([first, second])
@@ -150,12 +170,18 @@ def test_usage_reporting_and_shutdown(
     monkeypatch.setattr(cpu_monitor, 'cpu_ticks', lambda: {cpu: next(readings)})
     affinities = iter([{cpu}] * 4 if pinned_at_start else [{0, cpu}, {cpu}, {cpu}])
     monkeypatch.setattr(cpu_monitor.os, 'sched_getaffinity', lambda _: next(affinities))
-    monkeypatch.setattr(cpu_monitor, 'check_hazards', lambda node, clients: {
-        'tiago1': 'Hazard detected', 'tiago2': 'Path clear',
-    })
+    monkeypatch.setattr(
+        cpu_monitor,
+        'check_hazards',
+        lambda node, clients: {
+            'tiago1': 'Hazard detected',
+            'tiago2': 'Path clear',
+        },
+    )
     # Restore the handlers after main so this test does not affect the test runner.
-    previous_handlers = {number: signal.getsignal(number)
-                         for number in (signal.SIGINT, signal.SIGTERM)}
+    previous_handlers = {
+        number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
         assert cpu_monitor.main() == 0
         assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN  # repeats can't interrupt

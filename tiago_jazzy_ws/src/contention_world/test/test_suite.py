@@ -2,10 +2,10 @@
 summary, and the charts drawn from the rows."""
 
 import csv
-import sys
 import importlib.machinery
 import importlib.util
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -26,11 +26,14 @@ plot = load('plot_suite')
 
 
 def test_policies_alternate_and_clear_trials_use_one_hallway_and_box():
-    plan = suite.variants(['obstacle', 'clear'], [1, 2], [1.55, 0.6], [0.3], [16.0],
-                          ['equal', 'hazard'], 2)
+    plan = suite.variants(
+        ['obstacle', 'clear'], [1, 2], [1.55, 0.6], [0.3], [16.0], ['equal', 'hazard'], 2
+    )
     assert [(v['scenario'], v['hallway'], v['box_ahead_m'], v['policy']) for v in plan[:4]] == [
-        ('obstacle', 1, 1.55, 'equal'), ('obstacle', 1, 1.55, 'hazard'),
-        ('obstacle', 1, 0.6, 'equal'), ('obstacle', 1, 0.6, 'hazard'),
+        ('obstacle', 1, 1.55, 'equal'),
+        ('obstacle', 1, 1.55, 'hazard'),
+        ('obstacle', 1, 0.6, 'equal'),
+        ('obstacle', 1, 0.6, 'hazard'),
     ]
     assert [(v['scenario'], v['hallway']) for v in plan[8:10]] == [('clear', 1), ('clear', 1)]
     assert len(plan) == 20 and plan[-1]['repeat'] == 2
@@ -51,16 +54,29 @@ def drive(record):
     record.status('RUNNING: obstacle (selected hallway 1)', wall=110.0)
     record.sample({'time': 110.6, 'system': 99.0})  # its second began before RUNNING
     for stamp, core in ((112.0, 40.0), (112.0, 40.0), (113.2, 60.0)):  # read twice: kept once
-        record.sample({'time': stamp, 'system': 70.0, 'robots': {'tiago1': 9.0, 'tiago2': 7.0},
-                       'cpu': {'id': 3, 'total': 95.0, 'robots': {'tiago1': core, 'tiago2': 35.0}}})
+        record.sample(
+            {
+                'time': stamp,
+                'system': 70.0,
+                'robots': {'tiago1': 9.0, 'tiago2': 7.0},
+                'cpu': {'id': 3, 'total': 95.0, 'robots': {'tiago1': core, 'tiago2': 35.0}},
+            }
+        )
     record.position('tiago1', 4.75)
     record.clock(12.0)
     record.status('PASS: both robots reached their trial stopping conditions', wall=160.0)
     record.sample({'time': 161.0, 'system': 1.0})  # after the result
 
 
-VARIANT = {'repeat': 1, 'scenario': 'obstacle', 'hallway': 1, 'box_ahead_m': 1.55,
-           'speed_mps': 0.3, 'load_ms': 16.0, 'policy': 'hazard'}
+VARIANT = {
+    'repeat': 1,
+    'scenario': 'obstacle',
+    'hallway': 1,
+    'box_ahead_m': 1.55,
+    'speed_mps': 0.3,
+    'load_ms': 16.0,
+    'policy': 'hazard',
+}
 
 
 def test_a_passed_obstacle_trial_becomes_one_row():
@@ -68,8 +84,14 @@ def test_a_passed_obstacle_trial_becomes_one_row():
     drive(record)
     assert record.real_time_factor() == pytest.approx(0.2)  # 10 s sim in 50 s real
     assert len(record.samples) == 2
-    reaction = {'reaction_sim': 0.01, 'reaction_real': 0.0152, 'delivery_real': 0.0004,
-                'seen_gap': 0.95, 'rest_gap': 0.79, 'driving': False}
+    reaction = {
+        'reaction_sim': 0.01,
+        'reaction_real': 0.0152,
+        'delivery_real': 0.0004,
+        'seen_gap': 0.95,
+        'rest_gap': 0.79,
+        'driving': False,
+    }
     row = suite.make_row(1, VARIANT, record, reaction, '3', 0, 2, 180.2, 'trial-001.log')
     assert set(row) == set(suite.FIELDS)
     assert row['result'].startswith('PASS') and row['cpu'] == '3' and row['attempts'] == 2
@@ -103,18 +125,29 @@ def test_only_a_simulation_that_failed_to_start_is_run_again():
 
 
 def row(policy, result, reaction, load=16.0, true_gap=0.79):
-    return {**VARIANT, 'policy': policy, 'load_ms': load, 'result': result,
-            'reaction_real_ms': reaction, 'reaction_sim_ms': None if reaction is None else 10.0,
-            'reaction_distance_m': None if reaction is None else 0.003,
-            'true_gap_m': true_gap, 'real_time_factor': 0.2, 'core_robot_pct': 50.0,
-            'core_other_pct': 30.0}
+    return {
+        **VARIANT,
+        'policy': policy,
+        'load_ms': load,
+        'result': result,
+        'reaction_real_ms': reaction,
+        'reaction_sim_ms': None if reaction is None else 10.0,
+        'reaction_distance_m': None if reaction is None else 0.003,
+        'true_gap_m': true_gap,
+        'real_time_factor': 0.2,
+        'core_robot_pct': 50.0,
+        'core_other_pct': 30.0,
+    }
 
 
 def test_summary_averages_every_trial_whose_robot_reacted():
-    rows = [row('equal', 'PASS', 50.0), row('equal', 'PASS', 54.0),
-            row('equal', 'FAIL: collision with a trial wall or box', 70.0, true_gap=0.0),
-            row('equal', 'FAIL: trial timeout', None, true_gap=4.55),  # never moved
-            row('hazard', 'PASS', 15.0)]
+    rows = [
+        row('equal', 'PASS', 50.0),
+        row('equal', 'PASS', 54.0),
+        row('equal', 'FAIL: collision with a trial wall or box', 70.0, true_gap=0.0),
+        row('equal', 'FAIL: trial timeout', None, true_gap=4.55),  # never moved
+        row('hazard', 'PASS', 15.0),
+    ]
     summary = {item['policy']: item for item in suite.summarize(rows)}
     equal = summary['equal']
     assert (equal['trials'], equal['passed'], equal['reacted']) == (4, 2, 3)
@@ -136,6 +169,7 @@ def test_a_parameter_file_is_written_for_each_load_and_speed(tmp_path):
 def test_the_commit_is_read_even_without_git(tmp_path, monkeypatch):
     def no_git(*_args, **_kwargs):
         raise OSError('git is not installed')
+
     monkeypatch.setattr(suite.subprocess, 'run', no_git)
     (tmp_path / '.git/refs/heads').mkdir(parents=True)
     (tmp_path / '.git/HEAD').write_text('ref: refs/heads/two-tiagos\n')
@@ -158,18 +192,25 @@ def write_trials(folder, rows):
 
 
 def test_charts_compare_the_policies_under_the_same_conditions(tmp_path):
-    rows = [row('equal', 'PASS: both robots reached their trial stopping conditions', 50.0),
-            row('equal', 'FAIL: collision with a trial wall or box', 90.0, true_gap=0.02),
-            row('hazard', 'PASS: both robots reached their trial stopping conditions', 15.0),
-            row('hazard', 'FAIL: trial timeout', None, true_gap=4.55)]  # never moved
+    rows = [
+        row('equal', 'PASS: both robots reached their trial stopping conditions', 50.0),
+        row('equal', 'FAIL: collision with a trial wall or box', 90.0, true_gap=0.02),
+        row('hazard', 'PASS: both robots reached their trial stopping conditions', 15.0),
+        row('hazard', 'FAIL: trial timeout', None, true_gap=4.55),
+    ]  # never moved
     write_trials(tmp_path / 'run', rows)
     read = plot.read_rows([tmp_path / 'run'])
-    (title, trials), = plot.conditions(read)  # one load in the run: the load isn't named
+    ((title, trials),) = plot.conditions(read)  # one load in the run: the load isn't named
     assert 'Box trigger 1.55 m, 0.3 m/s' in title and len(trials) == 4
     assert plot.values(trials, 'equal', plot.reaction) == [50.0, 90.0]
-    assert plot.values(trials, 'equal', plot.stopped_cm) == pytest.approx([79.0])  # collision is not a successful stop
+    assert plot.values(trials, 'equal', plot.stopped_cm) == pytest.approx(
+        [79.0]
+    )  # collision is not a successful stop
     assert plot.values(trials, 'equal', plot.stopped_in_time) == [True, False]
-    assert plot.values(trials, 'hazard', plot.stopped_in_time) == [True, False]  # a mission timeout is a failure
+    assert plot.values(trials, 'hazard', plot.stopped_in_time) == [
+        True,
+        False,
+    ]  # a mission timeout is a failure
 
 
 def test_several_loads_get_their_own_row_of_charts(tmp_path):
@@ -189,20 +230,34 @@ def test_charts_are_drawn(tmp_path):
 
 
 def test_policy_order_is_counterbalanced_across_hallways_and_repeats():
-    plan = suite.variants(['obstacle'], [1, 2], [2.8], [0.4], [48.0],
-                          ['equal', 'hazard'], 2)
+    plan = suite.variants(['obstacle'], [1, 2], [2.8], [0.4], [48.0], ['equal', 'hazard'], 2)
     assert [item['policy'] for item in plan] == [
-        'equal', 'hazard', 'hazard', 'equal', 'hazard', 'equal', 'equal', 'hazard']
+        'equal',
+        'hazard',
+        'hazard',
+        'equal',
+        'hazard',
+        'equal',
+        'equal',
+        'hazard',
+    ]
 
 
 def test_observer_measures_travel_from_positions_not_requested_speed():
     from types import SimpleNamespace
+
     from suite_observer import StopObserver
+
     observer = StopObserver(0.5)
     observer.position(10.0, 5.0, 0.4)
-    scan = SimpleNamespace(ranges=[0.4], angle_min=0.0, angle_increment=0.0,
-                           range_min=0.05, range_max=25.0,
-                           header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)))
+    scan = SimpleNamespace(
+        ranges=[0.4],
+        angle_min=0.0,
+        angle_increment=0.0,
+        range_min=0.05,
+        range_max=25.0,
+        header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+    )
     observer.scan(scan, 100.0)
     observer.position(10.02, 5.008, 0.4)
     observer.stop_command(10.01, 100.04)
@@ -219,31 +274,42 @@ def test_observer_measures_travel_from_positions_not_requested_speed():
 
 
 def test_period_and_braking_settings_do_not_get_pooled(tmp_path):
-    rows = [row('equal', 'PASS', 50.0),
-            {**row('hazard', 'PASS', 20.0), 'load_period_ms': 60.0, 'stop_distance_m': 0.5}]
+    rows = [
+        row('equal', 'PASS', 50.0),
+        {**row('hazard', 'PASS', 20.0), 'load_period_ms': 60.0, 'stop_distance_m': 0.5},
+    ]
     write_trials(tmp_path / 'run', rows)
     assert len(plot.conditions(plot.read_rows([tmp_path / 'run']))) == 2
 
 
 def test_observer_handles_command_delivered_before_triggering_scan():
     from types import SimpleNamespace
+
     from suite_observer import StopObserver
+
     observer = StopObserver(0.5)
     observer.position(10.0, 5.0, 0.4)
     observer.stop_command(10.02, 100.04)
-    scan = SimpleNamespace(ranges=[0.4], angle_min=0.0, angle_increment=0.0,
-                           range_min=0.05, range_max=25.0,
-                           header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)))
+    scan = SimpleNamespace(
+        ranges=[0.4],
+        angle_min=0.0,
+        angle_increment=0.0,
+        range_min=0.05,
+        range_max=25.0,
+        header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+    )
     observer.scan(scan, 100.0)
     assert observer.measurements()['observer_reaction_real_ms'] == pytest.approx(40.0)
 
 
 def test_pooling_different_source_or_physics_versions_is_rejected(tmp_path):
     import json
+
     for folder, fingerprint in [('a', 'original'), ('b', 'changed')]:
         write_trials(tmp_path / folder, [row('equal', 'PASS', 50.0)])
-        (tmp_path / folder / 'run.json').write_text(json.dumps({
-            'source_sha256': {'base.urdf.xacro': fingerprint}}))
+        (tmp_path / folder / 'run.json').write_text(
+            json.dumps({'source_sha256': {'base.urdf.xacro': fingerprint}})
+        )
     with pytest.raises(ValueError, match='fingerprints'):
         plot.read_rows([tmp_path / 'a', tmp_path / 'b'])
 

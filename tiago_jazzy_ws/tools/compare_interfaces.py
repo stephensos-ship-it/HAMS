@@ -27,8 +27,10 @@ def main():
     args = parser.parse_args()
     reference = json.loads(args.humble.read_text())
     candidate = json.loads(args.jazzy.read_text())
-    report = {key: graph_difference(reference[key], candidate[key])
-              for key in ('topics', 'services', 'actions')}
+    report = {
+        key: graph_difference(reference[key], candidate[key])
+        for key in ('topics', 'services', 'actions')
+    }
     before, after = reference['tf'] or {}, candidate['tf'] or {}
     report['tf'] = {
         'missing': sorted(set(before) - set(after)),
@@ -40,8 +42,10 @@ def main():
         },
     }
     report['observations'] = {
-        name: {'humble': reference['observations'].get(name),
-               'jazzy': candidate['observations'].get(name)}
+        name: {
+            'humble': reference['observations'].get(name),
+            'jazzy': candidate['observations'].get(name),
+        }
         for name in sorted(set(reference['observations']) | set(candidate['observations']))
     }
     # RViz publishes motion_plan_request only when its interactive panel is
@@ -49,20 +53,28 @@ def main():
     optional_topics = {'/motion_plan_request', '/performance_metrics'}
     missing_topics = set(report['topics']['missing']) - optional_topics
     robot_services = {
-        name for name in report['services']['missing']
+        name
+        for name in report['services']['missing']
         if name.startswith(('/controller_manager/', '/play_motion2/'))
     }
-    report['robot_parity_passed'] = not any((
-        missing_topics, robot_services, report['topics']['types_changed'],
-        report['actions']['missing'], report['actions']['types_changed'],
-        report['tf']['missing'],
-    ))
+    report['robot_parity_passed'] = not any(
+        (
+            missing_topics,
+            robot_services,
+            report['topics']['types_changed'],
+            report['actions']['missing'],
+            report['actions']['types_changed'],
+            report['tf']['missing'],
+        )
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
     for key in ('topics', 'services', 'actions'):
         value = report[key]
-        print(f'{key}: {len(value["missing"])} missing, {len(value["added"])} added, '
-              f'{len(value["types_changed"])} types changed')
+        print(
+            f'{key}: {len(value["missing"])} missing, {len(value["added"])} added, '
+            f'{len(value["types_changed"])} types changed'
+        )
     print(f'Robot interface parity: {report["robot_parity_passed"]}')
     return int(args.require_robot_parity and not report['robot_parity_passed'])
 

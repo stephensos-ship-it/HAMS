@@ -21,9 +21,20 @@ import statistics
 import sys
 
 POLICIES = {'equal': ('Equal sharing', '#7f8c9a'), 'hazard': ('Hazard priority', '#e67e22')}
-NUMBERS = ('box_ahead_m', 'speed_mps', 'load_ms', 'reaction_real_ms', 'true_gap_m',
-           'core_other_pct', 'observer_rest_gap_m', 'stopping_travel_m', 'observer_reaction_real_ms',
-           'load_period_ms', 'stop_distance_m', 'hazard_distance_m')
+NUMBERS = (
+    'box_ahead_m',
+    'speed_mps',
+    'load_ms',
+    'reaction_real_ms',
+    'true_gap_m',
+    'core_other_pct',
+    'observer_rest_gap_m',
+    'stopping_travel_m',
+    'observer_reaction_real_ms',
+    'load_period_ms',
+    'stop_distance_m',
+    'hazard_distance_m',
+)
 
 
 def read_rows(folders):
@@ -54,28 +65,46 @@ def read_rows(folders):
 def conditions(rows):
     """The trials grouped by the conditions that stay fixed within a comparison, each
     with a plain title. The load is only named when a run used more than one."""
-    fixed = ('box_ahead_m', 'speed_mps', 'load_ms', 'load_period_ms',
-             'stop_distance_m', 'hazard_distance_m', 'release_priority_at_rest')
+    fixed = (
+        'box_ahead_m',
+        'speed_mps',
+        'load_ms',
+        'load_period_ms',
+        'stop_distance_m',
+        'hazard_distance_m',
+        'release_priority_at_rest',
+    )
     keys = sorted({tuple(row.get(key) for key in fixed) for row in rows}, key=str)
     groups = []
     for condition in keys:
         box, speed, load, period, stop, hazard, release = condition
-        title = (f'Box trigger {box:g} m, {speed:g} m/s; CPU work {load:g}/{period:g} ms; '
-                 f'brake {stop:g} m, hazard {hazard:g} m; release at rest {release}')
-        groups.append((title, [row for row in rows
-                               if tuple(row.get(key) for key in fixed) == condition]))
+        title = (
+            f'Box trigger {box:g} m, {speed:g} m/s; CPU work {load:g}/{period:g} ms; '
+            f'brake {stop:g} m, hazard {hazard:g} m; release at rest {release}'
+        )
+        groups.append(
+            (title, [row for row in rows if tuple(row.get(key) for key in fixed) == condition])
+        )
     return groups
 
 
 def values(rows, policy, value):
     """One number per trial of this policy; trials without that measurement are left out."""
-    return [number for number in (value(row) for row in rows if row['policy'] == policy)
-            if number is not None]
+    numbers = []
+    for row in rows:
+        if row['policy'] != policy:
+            continue
+        number = value(row)
+        if number is not None:
+            numbers.append(number)
+    return numbers
 
 
 def reaction(row):
-    return (row.get('observer_reaction_real_ms')
-            if row.get('observer_reaction_real_ms') is not None else row['reaction_real_ms'])
+    observed = row.get('observer_reaction_real_ms')
+    if observed is not None:
+        return observed
+    return row['reaction_real_ms']
 
 
 def stopped_cm(row):
@@ -90,9 +119,7 @@ def stopped_cm(row):
 
 def stopped_in_time(row):
     """Did the whole mission pass? All failures remain in the denominator."""
-    if row['result'].startswith('PASS'):
-        return True
-    return False
+    return row['result'].startswith('PASS')
 
 
 def stopping_travel(row):
@@ -106,6 +133,7 @@ def other_robot(row):
 
 def draw(rows, folder):
     import matplotlib
+
     matplotlib.use('Agg')
     from matplotlib import pyplot
 
@@ -113,8 +141,9 @@ def draw(rows, folder):
     policies = [policy for policy in POLICIES if any(row['policy'] == policy for row in rows)]
     names = [POLICIES[policy][0] for policy in policies]
     colours = [POLICIES[policy][1] for policy in policies]
-    figure, axes = pyplot.subplots(len(groups), 5, squeeze=False,
-                                   figsize=(19, 3.8 * len(groups) + 0.6))
+    figure, axes = pyplot.subplots(
+        len(groups), 5, squeeze=False, figsize=(19, 3.8 * len(groups) + 0.6)
+    )
     for line, (title, subset) in enumerate(groups):
         charts = [
             ('How fast it reacted', 'milliseconds (lower is better)', reaction),
@@ -132,8 +161,14 @@ def draw(rows, folder):
                 axis.bar(names, good, color=colours, label='passed')
                 axis.bar(names, bad, bottom=good, color='#c0392b', label='failed')
                 for x, (ok, total) in enumerate(zip(good, map(len, outcomes))):
-                    axis.text(x, ok + (total - ok), f'{ok} of {total}', ha='center',
-                              va='bottom', fontsize=10)
+                    axis.text(
+                        x,
+                        ok + (total - ok),
+                        f'{ok} of {total}',
+                        ha='center',
+                        va='bottom',
+                        fontsize=10,
+                    )
                 if any(bad):
                     axis.legend(fontsize=8)
                 axis.set_ylim(0, max([len(o) for o in outcomes] + [1]) * 1.25)
@@ -142,25 +177,47 @@ def draw(rows, folder):
                 for x, policy in enumerate(policies):
                     numbers = values(subset, policy, value)
                     if not numbers:
-                        axis.text(x, 0.05, 'no measurement', ha='center',
-                                  transform=axis.get_xaxis_transform(), fontsize=8)
+                        axis.text(
+                            x,
+                            0.05,
+                            'no measurement',
+                            ha='center',
+                            transform=axis.get_xaxis_transform(),
+                            fontsize=8,
+                        )
                         continue
                     average = statistics.fmean(numbers)
                     axis.bar(x, average, color=colours[x], alpha=0.85, width=0.6)
-                    axis.scatter([x + 0.18 * ((i % 5) - 2) / 2 for i in range(len(numbers))],
-                                 numbers, color='black', s=12, zorder=3)
-                    axis.text(x, average, f' {average:.0f}', ha='center', va='bottom',
-                              fontsize=10, fontweight='bold')
+                    axis.scatter(
+                        [x + 0.18 * ((i % 5) - 2) / 2 for i in range(len(numbers))],
+                        numbers,
+                        color='black',
+                        s=12,
+                        zorder=3,
+                    )
+                    axis.text(
+                        x,
+                        average,
+                        f' {average:.0f}',
+                        ha='center',
+                        va='bottom',
+                        fontsize=10,
+                        fontweight='bold',
+                    )
                 axis.set_xticks(range(len(policies)), names)
                 axis.set_ylim(0, None)
             axis.set_title(name, fontsize=11, fontweight='bold')
             axis.set_ylabel(unit, fontsize=9)
             axis.grid(axis='y', alpha=0.3)
         annotation = axes[line][0].annotate(
-            title, (0, 1.18), xycoords='axes fraction', fontsize=10, fontstyle='italic')
+            title, (0, 1.18), xycoords='axes fraction', fontsize=10, fontstyle='italic'
+        )
         annotation.set_in_layout(False)
-    figure.suptitle('Does giving the robot facing a box CPU priority help it stop?',
-                    fontsize=13, fontweight='bold')
+    figure.suptitle(
+        'Does giving the robot facing a box CPU priority help it stop?',
+        fontsize=13,
+        fontweight='bold',
+    )
     figure.tight_layout(rect=(0, 0, 1, 0.9), h_pad=4)
     figure.savefig(Path(folder) / 'charts.png', dpi=120)
     pyplot.close(figure)

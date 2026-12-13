@@ -1,7 +1,6 @@
 """Opt-in kernel check: run inside a delegated systemd scope, not a fake filesystem."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
@@ -11,13 +10,15 @@ import pytest
 from contention_scheduler.cpu_groups import create_groups, remove_groups
 
 
-@pytest.mark.skipif(os.environ.get('TIAGO_TEST_CGROUPS') != '1',
-                    reason='Requires a writable cgroup v2 scope with Delegate=cpu')
+@pytest.mark.skipif(
+    os.environ.get('TIAGO_TEST_CGROUPS') != '1',
+    reason='Requires a writable cgroup v2 scope with Delegate=cpu',
+)
 def test_kernel_weights_change_cpu_sharing_and_groups_are_removed():
     groups = create_groups(['first', 'second'])
     processes = []
     cpu = min(os.sched_getaffinity(0))
-    worker = '''
+    worker = """
 import os
 from pathlib import Path
 import sys
@@ -26,7 +27,7 @@ os.sched_setaffinity(0, {int(sys.argv[2])})
 print('ready', flush=True)
 while True:
     pass
-'''
+"""
 
     def usage(group):
         fields = (group / 'cpu.stat').read_text().split()
@@ -40,8 +41,10 @@ while True:
     try:
         for group in groups.values():
             process = subprocess.Popen(
-                [sys.executable, '-c', worker, str(group), str(cpu)], stdout=subprocess.PIPE,
-                text=True)
+                [sys.executable, '-c', worker, str(group), str(cpu)],
+                stdout=subprocess.PIPE,
+                text=True,
+            )
             processes.append(process)
             assert process.stdout.readline().strip() == 'ready'
             assert str(process.pid) in (group / 'cgroup.procs').read_text().split()

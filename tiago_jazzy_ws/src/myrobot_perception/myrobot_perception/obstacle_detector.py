@@ -1,3 +1,5 @@
+"""Publish obstacle presence within the front 60-degree LiDAR sector."""
+
 import math
 
 import rclpy
@@ -8,6 +10,8 @@ from std_msgs.msg import Bool
 
 
 class ObstacleDetector(Node):
+    """Publish detections and log transitions using a distance threshold in metres."""
+
     def __init__(self):
         super().__init__('obstacle_detector')
 
@@ -20,37 +24,34 @@ class ObstacleDetector(Node):
         self.was_obstacle_detected = False
 
         self.subscription = self.create_subscription(
-            LaserScan,
-            scan_topic,
-            self.scan_callback,
-            qos_profile_sensor_data
+            LaserScan, scan_topic, self.scan_callback, qos_profile_sensor_data
         )
 
-        self.publisher = self.create_publisher(
-            Bool,
-            'obstacle_detected',
-            10
-        )
+        self.publisher = self.create_publisher(Bool, 'obstacle_detected', 10)
 
         self.get_logger().info('Obstacle detector started')
 
     def scan_callback(self, msg):
+        """Ignore scans with no valid front readings, retaining the last detection state."""
         front_ranges = []
 
         for i, distance in enumerate(msg.ranges):
             angle = msg.angle_min + i * msg.angle_increment
             front_angle = math.atan2(math.sin(angle), math.cos(angle))
 
-            if abs(front_angle) <= math.radians(30):
-                if math.isfinite(distance) and msg.range_min <= distance <= msg.range_max:
-                    front_ranges.append(distance)
+            if (
+                abs(front_angle) <= math.radians(30)
+                and math.isfinite(distance)
+                and msg.range_min <= distance <= msg.range_max
+            ):
+                front_ranges.append(distance)
 
         if not front_ranges:
             self.get_logger().warn('No valid front LiDAR readings')
             return
 
-        closest = min(front_ranges)
-        detected = closest < self.threshold
+        closest_distance = min(front_ranges)
+        detected = closest_distance < self.threshold
 
         timestamp = self.get_clock().now().to_msg()
         time_seconds = timestamp.sec + timestamp.nanosec / 1e9
@@ -63,13 +64,11 @@ class ObstacleDetector(Node):
             self.get_logger().warn(
                 f'OBSTACLE FIRST DETECTED | '
                 f'Time: {time_seconds:.3f} s | '
-                f'Distance: {closest:.2f} m'
+                f'Distance: {closest_distance:.2f} m'
             )
 
         elif not detected and self.was_obstacle_detected:
-            self.get_logger().info(
-                f'OBSTACLE CLEARED | Time: {time_seconds:.3f} s'
-            )
+            self.get_logger().info(f'OBSTACLE CLEARED | Time: {time_seconds:.3f} s')
 
         self.was_obstacle_detected = detected
 
