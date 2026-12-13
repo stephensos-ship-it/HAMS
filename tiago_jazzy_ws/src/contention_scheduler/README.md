@@ -24,16 +24,17 @@ Then start the pipelines in a second sourced terminal:
 ros2 launch contention_scheduler pipelines.launch.py
 ```
 
-On a Mac, open each terminal with `mac/tiago.sh shell`. Add `robots:=tiago1` to the
-pipeline command to run only that robot's pipeline. The other robot stays still.
+When using Docker, open each terminal with `docker/tiago.sh shell`. Add
+`robots:=tiago1` to the pipeline command to run only that robot's pipeline.
+The other robot stays still.
 Run one pipeline launch at a time.
 
 ## CPU contention
 
 At startup, the monitor samples CPU usage for one real second and chooses the least
 busy logical CPU it is allowed to use. Both pipelines and their threads are pinned
-to that CPU for the run. Other programs can still use it. On a Mac, this is a
-logical CPU in Docker's Linux VM.
+to that CPU for the run. Other programs can still use it. Under Docker Desktop,
+this is a logical CPU in its Linux VM.
 
 Each pipeline also does 16 ms of synthetic CPU work every 20 ms of real time. This
 requests about 80% of one CPU per robot before normal processing, so together they
@@ -118,8 +119,8 @@ after its pipelines exit. To run the monitor module directly, use:
 systemd-run --user --scope --property=Delegate=cpu python3 -m contention_scheduler.cpu_monitor
 ```
 
-On a Mac, rebuild the Docker image and recreate the container as described in the
-[Mac README](../../../mac/README.md#after-updating-the-code). The container prepares
+When using Docker, rebuild the image and recreate the container as described in the
+[Docker README](../../../docker/README.md#after-updating-the-code). The container prepares
 its writable cgroup root and sets `TIAGO_CGROUP_ROOT` so the monitor uses it rather
 than systemd. A directly executed `pipelines` process without `--cgroup` is
 unmanaged and logs that fact; use the launch files for CPU comparisons.
@@ -135,8 +136,9 @@ real second. The browser desktop shows the same readings:
   of that CPU. With `cpu:=none`, it shows `Unrestricted`.
 
 Per-robot readings cover only the pipeline processes. System usage also includes
-Gazebo and other programs. On a Mac, the totals describe Docker's Linux VM; on
-Linux, they come from the host's CPU counters. Stale readings clear from the page.
+Gazebo and other programs. Under Docker Desktop, the totals describe its Linux VM;
+with Docker Engine on Linux or a native run, they come from the host's CPU counters.
+Stale readings clear from the page.
 
 `reaction.py` measures the time from the first scan showing an obstacle in the
 stopping zone to the first stop command. It reports simulated time and real time,

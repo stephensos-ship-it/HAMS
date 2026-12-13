@@ -4,7 +4,7 @@
 # existing desktop container was created from an older image. Safe to rerun.
 set -euo pipefail
 
-cgroup_root="${TIAGO_CGROUP_ROOT:?Run through mac/tiago.sh}"
+cgroup_root="${TIAGO_CGROUP_ROOT:?Run through docker/tiago.sh}"
 if [[ " $(<"${cgroup_root}/cgroup.controllers") " != *' cpu '* ]]; then
   printf 'CPU controller is unavailable in %s\n' "$cgroup_root" >&2
   exit 1

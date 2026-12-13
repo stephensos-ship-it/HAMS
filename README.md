@@ -15,10 +15,13 @@ in a batch with `run_suite`, which saves every trial's results to CSV.
 
 #### Docker
 
+Use Docker on Linux or macOS. **Windows/WSL2 is untested.** See the
+[Docker setup](docker/README.md) for requirements and first-time workspace setup.
+
 ```bash
-mac/tiago.sh image
-mac/tiago.sh up
-mac/tiago.sh shell
+docker/tiago.sh image
+docker/tiago.sh up
+docker/tiago.sh shell
 ```
 
 Open the desktop link printed. Inside of the shell:
@@ -80,7 +83,7 @@ eight-trial recorded demo. See
 ## Getting started
 
 - [Ubuntu setup and workspace build](tiago_jazzy_ws/README.md)
-- [Mac setup using Docker](mac/README.md)
+- [Docker setup for Linux and macOS (Windows/WSL2 untested)](docker/README.md)
 - [Run the hallway trials](tiago_jazzy_ws/src/contention_world/README.md)
 - [Pipeline settings, CPU monitoring, and hazard services](tiago_jazzy_ws/src/contention_scheduler/README.md)
 

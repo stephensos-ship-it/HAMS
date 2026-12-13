@@ -6,8 +6,8 @@ Both robots start at x = 1 m, and the finish line is at x = 10 m.
 
 ## Repeatable trials
 
-Start with a built and sourced workspace. On a Mac, open `mac/tiago.sh shell` from
-the repository root. After updating the project packages, follow the
+Start with a built and sourced workspace. When using Docker, open
+`docker/tiago.sh shell` from the repository root. After updating the project packages, follow the
 [rebuild instructions](../../README.md#updating-the-project-packages).
 
 Run one of these three trials:
@@ -31,7 +31,7 @@ By default, both pipelines share one logical CPU and generate synthetic load.
 Use `cpu:=2` to choose an available CPU, `cpu:=none` to leave affinity unrestricted,
 or `params_file:=/path/to/load.yaml` to change the load. See the
 [CPU settings](../contention_scheduler/README.md#cpu-contention) for the file format.
-On a Mac, the parameter file must be accessible inside the container.
+When using Docker, the parameter file must be accessible inside the container.
 
 ## What each trial does
 
@@ -92,7 +92,7 @@ Every trial pins the pipelines to the same CPU: the lowest-numbered one availabl
 unless `--cpu` names another.
 
 Results go to `results/suite-<date>-<time>/` at the repository root (Git ignores it;
-on a Mac it appears in the checkout on the host):
+when using Docker it appears in the checkout on the host):
 
 - `trials.csv`: settings, PASS/FAIL, pipeline reaction timing and independent observer
   timing (`observer_reaction_*`). `reaction_distance_m` now uses actual ground-truth

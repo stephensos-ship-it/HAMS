@@ -1,7 +1,8 @@
 # TIAGo workspace
 
 This workspace runs TIAGo with ROS 2 Jazzy and Gazebo Harmonic on Ubuntu 24.04.
-For a Mac, use the [Docker setup](../mac/README.md).
+For a container workspace on Linux or macOS, use the [Docker setup](../docker/README.md).
+Windows/WSL2 is untested.
 
 ## Ubuntu setup
 

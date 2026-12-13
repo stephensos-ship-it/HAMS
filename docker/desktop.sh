@@ -3,7 +3,7 @@
 # Configure the browser desktop; safe to rerun in an existing container.
 set -euo pipefail
 
-ln -sfn /ws/mac/desktop.html /usr/share/novnc/desktop.html
+ln -sfn /ws/docker/desktop.html /usr/share/novnc/desktop.html
 status_file="${TIAGO_CPU_STATUS_FILE:-/tmp/tiago-cpu-usage.json}"
 if [[ ! -e "$status_file" ]]; then
   printf '{"time":0,"system":null,"robots":{}}\n' > "$status_file"

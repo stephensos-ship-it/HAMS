@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-# Run tiago_jazzy_ws on a Mac inside an Ubuntu 24.04 / ROS 2 Jazzy container.
+# Run tiago_jazzy_ws in Docker on Linux or macOS; Windows/WSL2 is untested.
 set -o errexit
 set -o nounset
 set -o pipefail
 
-image=tiago-jazzy-mac
+image=hams-jazzy
 container=tiago-jazzy
 runtime_env=(--env TIAGO_CGROUP_ROOT=/sys/fs/cgroup)
 # Fast DDS shared-memory participant startup can stall in a reused container.
@@ -22,7 +22,7 @@ repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 usage() {
   printf '%s\n' \
-    'Usage: mac/tiago.sh <command> [arguments...]' \
+    'Usage: docker/tiago.sh <command> [arguments...]' \
     '' \
     '  image   build the container image (once, and again after the source bundle changes)' \
     '  up      start the container (recreated if the image changed) and print the desktop link' \
@@ -46,7 +46,7 @@ command="${1:-}"
 if [[ "$#" -gt 0 ]]; then shift; fi
 case "${command}" in
   image)
-    docker build -f "${repo_dir}/mac/Dockerfile" -t "${image}" "${repo_dir}"
+    docker build -f "${repo_dir}/docker/Dockerfile" -t "${image}" "${repo_dir}"
     ;;
   up)
     current="$(docker image inspect -f '{{.Id}}' "${image}")"
@@ -54,15 +54,15 @@ case "${command}" in
       docker start "${container}" >/dev/null
     else
       docker rm -f "${container}" >/dev/null 2>&1 || true
-      # Writable cgroups are needed inside Docker's Linux VM. Keep the cgroup namespace
-      # private so /sys/fs/cgroup is rooted at this container, not at the VM's root.
+      # Keep writable cgroups private so /sys/fs/cgroup is rooted at this
+      # container rather than the Docker host or Docker Desktop's Linux VM.
       docker run -d --init --privileged --cgroupns=private --name "${container}" \
         --shm-size=2g -p 127.0.0.1:6080:6080 \
         -e VNC_PASSWORD="$(openssl rand -hex 4)" -v "${repo_dir}:/ws" "${image}" >/dev/null
     fi
     # Refresh delegation even when this image predates the cgroup-aware entrypoint.
-    docker exec "${runtime_env[@]}" "${container}" bash /ws/mac/cgroups.sh
-    docker exec "${runtime_env[@]}" "${container}" bash /ws/mac/desktop.sh
+    docker exec "${runtime_env[@]}" "${container}" bash /ws/docker/cgroups.sh
+    docker exec "${runtime_env[@]}" "${container}" bash /ws/docker/desktop.sh
     desktop_url
     ;;
   setup)

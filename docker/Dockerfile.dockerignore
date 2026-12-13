@@ -2,4 +2,4 @@
 *
 !tiago_jazzy_ws/tools/
 !tiago_jazzy_ws/source_bundle/
-!mac/entrypoint.sh
+!docker/entrypoint.sh

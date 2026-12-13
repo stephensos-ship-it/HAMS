@@ -177,7 +177,7 @@ def main():
         except (OSError, RuntimeError) as error:
             print(
                 f'Cannot prepare CPU cgroups: {error}. Use pipelines.launch.py on Linux '
-                'or the cgroup-enabled Mac container; see the package README.',
+                'or the cgroup-enabled Docker container; see the package README.',
                 file=sys.stderr,
             )
             return 1

@@ -1,7 +1,7 @@
-# Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic for running tiago_jazzy_ws on a Mac.
-# Native arm64 on Apple Silicon (amd64 on Intel Macs). The desktop is served over
-# noVNC on port 6080; rendering is software (Mesa llvmpipe), so expect it to be slower
-# than a Linux machine with a GPU. Build from the repository root; see mac/README.md.
+# Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic for Linux and macOS Docker hosts.
+# Windows/WSL2 is untested. The browser desktop uses noVNC on port 6080.
+# Rendering defaults to software (Mesa llvmpipe).
+# Build from the repository root; see docker/README.md.
 FROM ros:jazzy
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -36,7 +36,7 @@ RUN printf '%s\n' \
       'if [ -f /ws/tiago_jazzy_ws/install/setup.bash ]; then source /ws/tiago_jazzy_ws/install/setup.bash; fi' \
       >> /root/.bashrc
 
-COPY mac/entrypoint.sh /usr/local/bin/tiago-entrypoint
+COPY docker/entrypoint.sh /usr/local/bin/tiago-entrypoint
 ENTRYPOINT ["/usr/local/bin/tiago-entrypoint"]
 CMD ["sleep", "infinity"]
 WORKDIR /ws/tiago_jazzy_ws
