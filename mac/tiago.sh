@@ -7,6 +7,17 @@ set -o pipefail
 
 image=tiago-jazzy-mac
 container=tiago-jazzy
+runtime_env=(--env TIAGO_CGROUP_ROOT=/sys/fs/cgroup)
+# Fast DDS shared-memory participant startup can stall in a reused container.
+# Apply the same transport to the suite, supervisor and both robot pipelines.
+runtime_env+=(--env "FASTDDS_BUILTIN_TRANSPORTS=${FASTDDS_BUILTIN_TRANSPORTS:-UDPv4}")
+# Mesa's forced-software EGL path crashes when a Linux GPU is exposed. Let Mesa
+# select the renderer there; retain the image's software default on Docker Desktop.
+if [[ -n "${LIBGL_ALWAYS_SOFTWARE+x}" ]]; then
+  runtime_env+=(--env "LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE}")
+elif compgen -G '/dev/dri/renderD*' >/dev/null; then
+  runtime_env+=(--env LIBGL_ALWAYS_SOFTWARE=0)
+fi
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 usage() {
@@ -23,7 +34,7 @@ usage() {
 
 # The desktop link carries the container's random VNC password.
 desktop_url() {
-  printf 'Desktop: http://localhost:6080/vnc.html?autoconnect=1&resize=scale&password=%s\n' \
+  printf 'Desktop: http://localhost:6080/desktop.html?autoconnect=1&resize=scale&password=%s\n' \
     "$(docker exec "${container}" printenv VNC_PASSWORD)"
 }
 
@@ -39,13 +50,19 @@ case "${command}" in
     ;;
   up)
     current="$(docker image inspect -f '{{.Id}}' "${image}")"
-    if [[ "$(docker container inspect -f '{{.Image}}' "${container}" 2>/dev/null)" == "${current}" ]]; then
+    if [[ "$(docker container inspect -f '{{.Image}} {{.HostConfig.Privileged}} {{.HostConfig.CgroupnsMode}}' "${container}" 2>/dev/null)" == "${current} true private" ]]; then
       docker start "${container}" >/dev/null
     else
       docker rm -f "${container}" >/dev/null 2>&1 || true
-      docker run -d --init --name "${container}" --shm-size=2g -p 127.0.0.1:6080:6080 \
+      # Writable cgroups are needed inside Docker's Linux VM. Keep the cgroup namespace
+      # private so /sys/fs/cgroup is rooted at this container, not at the VM's root.
+      docker run -d --init --privileged --cgroupns=private --name "${container}" \
+        --shm-size=2g -p 127.0.0.1:6080:6080 \
         -e VNC_PASSWORD="$(openssl rand -hex 4)" -v "${repo_dir}:/ws" "${image}" >/dev/null
     fi
+    # Refresh delegation even when this image predates the cgroup-aware entrypoint.
+    docker exec "${runtime_env[@]}" "${container}" bash /ws/mac/cgroups.sh
+    docker exec "${runtime_env[@]}" "${container}" bash /ws/mac/desktop.sh
     desktop_url
     ;;
   setup)
@@ -53,18 +70,18 @@ case "${command}" in
     # and the compiler is killed. Passing --cmake-args replaces the Release default.
     # The image drops apt's package lists, so refresh them for any new dependency.
     docker exec "${container}" apt-get update -qq
-    docker exec "${exec_flags[@]}" "${container}" \
+    docker exec "${runtime_env[@]}" "${exec_flags[@]}" "${container}" \
       ./setup.sh --parallel-workers 1 "$@" --cmake-args -DCMAKE_BUILD_TYPE=Release
     ;;
   sim)
     desktop_url
-    docker exec "${exec_flags[@]}" "${container}" bash -ic \
+    docker exec "${runtime_env[@]}" "${exec_flags[@]}" "${container}" bash -ic \
       'ros2 launch tiago_gazebo tiago_gazebo.launch.py is_public_sim:=True \
          navigation:=True moveit:=False tuck_arm:=False gzclient:=True rviz:=True "$@"' \
       bash "$@"
     ;;
   shell)
-    docker exec "${exec_flags[@]}" "${container}" bash -i "$@"
+    docker exec "${runtime_env[@]}" "${exec_flags[@]}" "${container}" bash -i "$@"
     ;;
   down)
     docker rm -f "${container}" >/dev/null 2>&1 || true

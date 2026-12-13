@@ -1,0 +1,10 @@
+# Identical detection, braking and CPU work for both scheduling policies.
+/**:
+  ros__parameters:
+    speed: 0.3
+    stop_distance: 1.0
+    hazard_distance: 2.0
+    synthetic_load_ms: 16.0
+    synthetic_load_period_ms: 20.0
+    release_priority_at_rest: true
+    scan_timeout: 1.0  # stop if scan/map is older than this many sim or real seconds

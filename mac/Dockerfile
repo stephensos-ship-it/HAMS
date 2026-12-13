@@ -6,7 +6,7 @@ FROM ros:jazzy
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# The packages docs/ubuntu.md lists, plus a virtual display and a browser VNC viewer.
+# Workspace dependencies, plus a virtual display and a browser VNC viewer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-gz-ros2-control \
       python3-colcon-common-extensions python3-vcstool python3-rosdep git build-essential \
@@ -26,6 +26,8 @@ RUN cd /tmp/tiago \
     && rm -rf /tmp/tiago /var/lib/apt/lists/*
 
 ENV DISPLAY=:1 \
+    TIAGO_CGROUP_ROOT=/sys/fs/cgroup \
+    FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     QT_X11_NO_MITSHM=1
 

@@ -1,30 +1,98 @@
 # HAMS: Hazard-Aware CPU Scheduling for Multi-Robot Systems
 
-The TIAGo simulator workspace is in [tiago_jazzy_ws](tiago_jazzy_ws/README.md).
-It targets **native Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic**. No container
-or host-specific development scripts are required.
+This project uses two TIAGo robots in Gazebo to test whether CPU priority improves a
+robot's response to an obstacle. Each robot runs its own pipeline, and both pipelines
+share one logical CPU with added synthetic work to create contention.
 
-Install Jazzy and the build tools using the
-[Ubuntu setup guide](tiago_jazzy_ws/docs/ubuntu.md), then run from this checkout:
+The current setup includes cgroup CPU weights, early hazard checks, CPU monitoring,
+reaction-time logging, and repeatable hallway trials. Compare hazard priority with
+equal sharing using `cpu_policy:=hazard` or `cpu_policy:=equal`, one trial at a time or
+in a batch with `run_suite`, which saves every trial's results to CSV.
+
+## TLDR
+
+### 1. Build / Rebuild
+
+#### Docker
 
 ```bash
-cd tiago_jazzy_ws
-./setup.sh --cmake-args -DCMAKE_BUILD_TYPE=Release
-source install/setup.bash
-ros2 launch tiago_gazebo tiago_gazebo.launch.py \
-  is_public_sim:=True navigation:=True moveit:=False tuck_arm:=False
+mac/tiago.sh image
+mac/tiago.sh up
+mac/tiago.sh shell
 ```
 
-`setup.sh` imports pinned upstream sources, applies the included migration
-patches, resolves dependencies with rosdep and builds the workspace. Each machine
-builds its own overlay. The upstream `src/` checkouts and generated build outputs
-are ignored by Git; the tracked manifest, patch bundle, tools and documentation
-are sufficient to reconstruct the simulator on another machine.
+Open the desktop link printed. Inside of the shell:
 
-Single-robot navigation, sensors and physical obstacle avoidance have passing
-checks. See [remaining issues](tiago_jazzy_ws/docs/remaining-issues.md) for SLAM
-shutdown, multi-robot and broader migration limitations.
+```bash
+colcon build --symlink-install --packages-select contention_scheduler contention_world
+source install/setup.bash
+```
 
-The repository's existing license is retained. The simulator integration and
-upstream packages have their own licenses; see
-[simulator attribution](tiago_jazzy_ws/docs/attribution.md).
+#### Already-built native Ubuntu/Jazzy workspace:
+
+```bash
+cd /home/andrew/Programming/ROS2/RobotGlassDetector/tiago_jazzy_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+colcon build --symlink-install --packages-select contention_scheduler contention_world
+source install/setup.bash
+```
+
+### 2. Choose one CPU for both runs
+
+In the same sourced shell:
+
+```bash
+PIPELINE_CPU=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+```
+
+### 3. Run with equal sharing
+
+```bash
+ros2 launch contention_world trial.launch.py \
+  scenario:=obstacle hallway:=1 \
+  cpu:="$PIPELINE_CPU" cpu_policy:=equal
+```
+
+### 4. Run with hazard priority
+
+```bash
+ros2 launch contention_world trial.launch.py \
+  scenario:=obstacle hallway:=1 \
+  cpu:="$PIPELINE_CPU" cpu_policy:=hazard
+```
+
+### 5. Or run both policies many times and save the results
+
+```bash
+ros2 run contention_world run_suite --cpu "$PIPELINE_CPU"
+```
+
+The demo uses the original settings: 0.3 m/s, a 1 m braking zone, 2 m hazard
+lookahead, and 16 ms of CPU work every 20 ms. Priority returns to normal after
+rest. Both policies use identical detection and braking. The box trigger is about 1.55 m ahead of the laser.
+
+This runs 20 trials and writes CSV files and charts to `results/`; add, for example,
+`--loads 0 8 16 19` to sweep the competition or `--repeats 2 --bag` for an
+eight-trial recorded demo. See
+[batches of trials](tiago_jazzy_ws/src/contention_world/README.md#batches-of-trials).
+
+## Getting started
+
+- [Ubuntu setup and workspace build](tiago_jazzy_ws/README.md)
+- [Mac setup using Docker](mac/README.md)
+- [Run the hallway trials](tiago_jazzy_ws/src/contention_world/README.md)
+- [Pipeline settings, CPU monitoring, and hazard services](tiago_jazzy_ws/src/contention_scheduler/README.md)
+
+Once the workspace is built and sourced, this starts a trial with an obstacle in
+hallway 1:
+
+```bash
+ros2 launch contention_world trial.launch.py scenario:=obstacle hallway:=1
+```
+
+Charts distinguish actual stopping travel (lower is better) from remaining laser
+clearance (higher is better), and include every failure in the mission pass count.
+
+Each trial starts the simulation and both pipelines, reports PASS or FAIL, and
+shuts down when finished.

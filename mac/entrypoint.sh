@@ -6,6 +6,9 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
+# Desktop processes inherit the manager group so the root can delegate CPU.
+bash /ws/mac/cgroups.sh
+
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xvfb :1 -screen 0 1920x1080x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
 for _ in $(seq 1 50); do
@@ -13,6 +16,7 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
+bash /ws/mac/desktop.sh
 openbox >/tmp/openbox.log 2>&1 &
 # Password-protect the desktop: websockify does not check origins, so any web page open
 # in the browser could otherwise connect to it. mac/tiago.sh up sets VNC_PASSWORD.
