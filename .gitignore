@@ -6,9 +6,10 @@
 !/tiago_jazzy_ws/src/myrobot_perception/
 
 # Native build products and local verification output.
-/tiago_jazzy_ws/build/
-/tiago_jazzy_ws/install/
-/tiago_jazzy_ws/log/
+**/build/
+**/install/
+**/log/
+**/*.egg-info/
 **/__pycache__/
 **/.pytest_cache/
 **/.ruff_cache/
@@ -16,3 +17,6 @@
 
 # Trial suite output (run_suite).
 /results/
+*.bag
+*.db3
+*.mcap

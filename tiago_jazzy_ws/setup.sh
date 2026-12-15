@@ -65,5 +65,6 @@ fi
 rosdep update --rosdistro jazzy
 rosdep install --from-paths src --ignore-src --rosdistro jazzy -r -y
 export MAKEFLAGS="${MAKEFLAGS:--j2}"
-colcon build --symlink-install --parallel-workers 2 "$@"
+# MoveIt and ros_gz_bridge compiling together can exceed an 8 GB machine's RAM.
+colcon build --symlink-install --parallel-workers 1 "$@"
 printf '\nBuild complete. Run: source install/setup.bash\n'

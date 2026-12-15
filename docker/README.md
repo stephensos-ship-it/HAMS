@@ -29,7 +29,7 @@ Build files and results stay in your checkout.
 For pipeline or trial changes, rebuild inside the container shell:
 
 ```bash
-colcon build --symlink-install --packages-select contention_scheduler contention_world
+colcon build --symlink-install --packages-select contention_scheduler contention_world myrobot_perception
 source install/setup.bash
 ```
 

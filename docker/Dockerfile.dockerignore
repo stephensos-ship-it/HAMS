@@ -1,5 +1,8 @@
-# The image needs only the source bundle, its tool and the entrypoint; skip build output.
+# Include project packages so rosdep resolves their runtime and test dependencies too.
 *
 !tiago_jazzy_ws/tools/
 !tiago_jazzy_ws/source_bundle/
+!tiago_jazzy_ws/src/contention_scheduler/
+!tiago_jazzy_ws/src/contention_world/
+!tiago_jazzy_ws/src/myrobot_perception/
 !docker/entrypoint.sh

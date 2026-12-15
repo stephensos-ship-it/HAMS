@@ -37,14 +37,15 @@ that scan until it comes to rest.
 
 ## Requirements
 
-The workspace uses Ubuntu 24.04, ROS 2 Jazzy, and Gazebo Harmonic.
+The workspace uses Ubuntu 24.04, ROS 2 Jazzy, and Gazebo Harmonic (Gazebo Sim 8).
+Allow 8 GB of RAM for the build.
 
 Choose one setup:
 
 - **Native Ubuntu:** Install ROS 2 Jazzy using the
   [ROS installation instructions](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html).
   CPU scheduling requires cgroup v2 and a user systemd manager that can delegate
-  the CPU controller.
+  the CPU controller. Run from a graphical login session.
 - **Docker on Linux or macOS:** Install Docker Engine on Linux or Docker Desktop
   on macOS. The host needs Git, Bash, and OpenSSL. Give Docker Desktop about 8 GB
   of memory. The launcher starts a privileged container with writable CPU cgroups.
@@ -154,20 +155,15 @@ instructions after code changes.
 
 ### Native Ubuntu 24.04
 
-After installing ROS 2 Jazzy and configuring its package repository, clone the
-repository:
-
-```bash
-git clone https://github.com/stephensos-ship-it/HAMS.git
-cd HAMS
-```
-
-Then install the tools and build the workspace:
+After installing ROS 2 Jazzy and configuring its package repository, install the
+tools and build the workspace:
 
 ```bash
 sudo apt update
 sudo apt install -y ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-gz-ros2-control \
   python3-colcon-common-extensions python3-rosdep git build-essential
+git clone https://github.com/stephensos-ship-it/HAMS.git
+cd HAMS
 source /opt/ros/jazzy/setup.bash
 if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
   sudo rosdep init
@@ -248,6 +244,7 @@ In the same terminal, run both policies with an obstacle in each hallway, five
 times each (20 trials):
 
 ```bash
+PIPELINE_CPU=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
 ros2 run contention_world run_suite \
   --cpu "$PIPELINE_CPU" --policies equal hazard --hallways 1 2 --repeats 5
 ```

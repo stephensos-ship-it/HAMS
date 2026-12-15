@@ -18,6 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # dependencies and are then discarded; the real workspace is the mounted checkout.
 COPY tiago_jazzy_ws/tools /tmp/tiago/tools
 COPY tiago_jazzy_ws/source_bundle /tmp/tiago/source_bundle
+COPY tiago_jazzy_ws/src/contention_scheduler /tmp/tiago/src/contention_scheduler
+COPY tiago_jazzy_ws/src/contention_world /tmp/tiago/src/contention_world
+COPY tiago_jazzy_ws/src/myrobot_perception /tmp/tiago/src/myrobot_perception
 RUN cd /tmp/tiago \
     && python3 -B tools/source_bundle.py prepare \
     && apt-get update \

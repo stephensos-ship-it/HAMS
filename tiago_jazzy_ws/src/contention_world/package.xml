@@ -11,6 +11,7 @@
   <exec_depend>pal_gazebo_worlds</exec_depend>
   <exec_depend>tiago_gazebo</exec_depend>
   <exec_depend>contention_scheduler</exec_depend>
+  <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
@@ -20,6 +21,7 @@
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ros_gz_interfaces</exec_depend>
   <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_default_plugins</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-matplotlib</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>

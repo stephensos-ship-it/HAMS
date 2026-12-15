@@ -22,7 +22,7 @@ new ROS terminals. For the experiment, see the [trial instructions](src/contenti
 From this workspace directory, with Jazzy sourced:
 
 ```bash
-colcon build --symlink-install --packages-select contention_scheduler contention_world
+colcon build --symlink-install --packages-select contention_scheduler contention_world myrobot_perception
 source install/setup.bash
 ```
 
